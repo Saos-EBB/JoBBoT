@@ -4,6 +4,8 @@ import type { FilterRunStatus } from './run-status-poll.ts';
 import type { FilterMode } from '../../lib/settings.ts';
 import type { SettingsResponse } from '../../scripts/routes/filter.ts';
 import { konfliktMeldung } from './run-conflict.ts';
+import { ramFrage } from './ram-frage.ts';
+import type { BereichWahl } from '../bereich.ts';
 
 // status/wake kommen aus useRunStatusPoll (gemeinsamer Poll-Tick für alle drei Läufe).
 export function useFilterRun(
@@ -14,6 +16,7 @@ export function useFilterRun(
 ) {
   const [filterMode, setFilterMode] = useState<FilterMode>('regex');
   const [filterScope, setFilterScope] = useState<'new' | 'all'>('new');
+  const [filterBereich, setFilterBereich] = useState<BereichWahl>('alle');
   const [filterStarting, setFilterStarting] = useState(false);
   const [filterSections, setFilterSections] = useState<LoadGridSection[]>([]);
   // Verhindert Toast/Refetch-Spam: der Server hält 'done' so lange, bis der nächste
@@ -40,16 +43,20 @@ export function useFilterRun(
     }
   }, [status, refetchJobs, say]);
 
-  async function runFilterNow() {
+  // einstufungOffen: Jobs im gewählten Bereich, die JEV erst als IT/Büro einstufen muss —
+  // dann weckt auch der Regex-Filter das JEV-Modell.
+  async function runFilterNow(einstufungOffen = 0) {
+    if ((filterMode === 'nimble' || einstufungOffen > 0)
+      && !(await ramFrage(['filter'], filterMode === 'nimble' ? 'Der JEV-Filter' : 'Die JEV-Einstufung (IT oder Büro?)'))) return;
     setFilterStarting(true);
     setFilterSections([]);
     try {
       const res = await fetch('/api/filter', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: filterMode, scope: filterScope }),
+        body: JSON.stringify({ mode: filterMode, scope: filterScope, bereich: filterBereich }),
       });
-      if (res.status === 409) say(konfliktMeldung('filter'), 'err');
+      if (res.status === 409) say(await konfliktMeldung(res, 'filter'), 'err');
       wake();
     } finally {
       setFilterStarting(false);
@@ -57,7 +64,7 @@ export function useFilterRun(
   }
 
   return {
-    filterMode, setFilterMode, filterScope, setFilterScope,
+    filterMode, setFilterMode, filterScope, setFilterScope, filterBereich, setFilterBereich,
     filterStarting, filterSections, setFilterSections, runFilterNow,
   };
 }

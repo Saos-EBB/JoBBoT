@@ -83,3 +83,9 @@ test('saveMailEvents: überschreibt vollständig statt anzuhängen', async t => 
   await saveMailEvents(toMailEvents([mail()]), pfad);
   assert.equal((await loadMailEvents(pfad)).length, 1);
 });
+
+test('istBewerbung/parseBewerbungsBetreff: englischer Betreff', () => {
+  assert.equal(istBewerbung(mail({ labels: [], subject: 'Application for Junior Developer at Acme' })), true);
+  assert.equal(istBewerbung(mail({ labels: [], subject: 'Re: Application for Junior Developer at Acme' })), false);
+  assert.deepEqual(parseBewerbungsBetreff('Application for Junior Developer at Acme Ltd'), { title: 'Junior Developer', company: 'Acme Ltd' });
+});

@@ -96,7 +96,7 @@ test('runFilterNow: postet Modus+Scope, ruft wake() und setzt filterStarting zur
 
   await act(async () => { await result.current.runFilterNow(); });
 
-  assert.deepEqual(filterCallBody, { mode: 'regex', scope: 'new' });
+  assert.deepEqual(filterCallBody, { mode: 'regex', scope: 'new', bereich: 'alle' });
   assert.equal(woke, true);
   assert.equal(result.current.filterStarting, false);
   unmount();

@@ -51,7 +51,7 @@ export function nachweisZeilen(jobs: Job[], events: MailEvent[], z: Zeitraum = {
         firma: klar(j.company),
         stelle: klar(j.title),
         ort: j.location ?? '',
-        weg: j.email ? `E-Mail an ${j.email}` : 'E-Mail',
+        weg: j.sentVia === 'formular' ? 'Online-Formular' : j.email ? `E-Mail an ${j.email}` : 'E-Mail',
         quelle: j.source,
         url: j.url,
         antwort: antwortText(j),

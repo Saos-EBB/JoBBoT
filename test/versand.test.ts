@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { versende } from '../lib/versand.ts';
+import { versende, InseratOffline } from '../lib/versand.ts';
 import type { MailTransport, ComposedEmail } from '../mail/transport.ts';
 import { anschreibenName } from '../lib/anschreiben-datei.ts';
 import { JsonStore } from '../storage/json-store.ts';
@@ -10,6 +10,14 @@ import { toJob } from '../lib/normalize.ts';
 import type { Job } from '../scrapers/interface.ts';
 import type { ProfileData } from '../lib/profile.ts';
 import { tmpDir, rmTmp } from './helpers.ts';
+import type { Newsletter } from '../lib/neuigkeiten.ts';
+
+// Nachfass ohne Netz und ohne echte Repos: ein Eintrag, 12 Commits, Inserat-Status unbekannt.
+const NEWS: Newsletter = {
+  eintraege: [{ datum: '2026-11-15', de: { titel: 'JEV', text: 'Neues Modell.', link: 'https://x.test' }, en: { titel: 'JEV', text: 'New model.' } }],
+  aktivitaet: { commits: 12, projekte: ['JobBot'] },
+};
+const NACHFASS = { newsletter: async () => NEWS, online: async () => 'unbekannt' as const };
 
 const profile = { name: 'Test Person' } as ProfileData;
 
@@ -103,14 +111,17 @@ test('Nachfass: Status bleibt unverändert, followUps wächst um genau einen Ein
   const { transport, zugestellt } = fakeTransport();
   const jetzt = new Date('2026-09-05T09:00:00.000Z');
 
-  const updated = await versende({ job, art: 'nachfass', weg: 'senden', storage, profile, transport, now: () => jetzt });
+  const updated = await versende({ job, art: 'nachfass', ...NACHFASS, weg: 'senden', storage, profile, transport, now: () => jetzt });
 
   assert.equal(updated.status, 'gesendet');
   assert.equal(updated.sentAt, '2026-09-01T08:00:00.000Z');
   assert.deepEqual(updated.followUps, [{ at: jetzt.toISOString(), via: 'sent' }]);
   // Der Nachfass trägt den Brief NICHT noch einmal mit.
   assert.doesNotMatch(zugestellt[0].email.text, /Brieftext/i);
-  assert.match(zugestellt[0].email.text, /nachfragen/);
+  // Newsletter statt Nachfrage: Neuigkeit mit Link und Commit-Zahl.
+  assert.doesNotMatch(zugestellt[0].email.text, /nachfragen/);
+  assert.match(zugestellt[0].email.text, /• JEV: Neues Modell\.\n  https:\/\/x\.test/);
+  assert.match(zugestellt[0].email.text, /12 Commits seit meiner letzten Mail \(JobBot\)/);
 });
 
 test('Nachfass als Entwurf zählt mit — sonst bekäme derselbe Job beim nächsten Blick einen zweiten', async (t) => {
@@ -118,7 +129,7 @@ test('Nachfass als Entwurf zählt mit — sonst bekäme derselbe Job beim nächs
   const { storage } = await arbeitsplatz(t, job);
   const { transport } = fakeTransport();
 
-  const updated = await versende({ job, art: 'nachfass', weg: 'entwurf', storage, profile, transport, now: () => new Date('2026-09-05T09:00:00.000Z') });
+  const updated = await versende({ job, art: 'nachfass', ...NACHFASS, weg: 'entwurf', storage, profile, transport, now: () => new Date('2026-09-05T09:00:00.000Z') });
 
   assert.equal(updated.followUps?.length, 2);
   assert.equal(updated.followUps?.at(-1)?.via, 'draft');
@@ -129,7 +140,7 @@ test('Nachfass benutzt denselben Betreff wie die Bewerbung — sonst reißt der 
   const { storage } = await arbeitsplatz(t, job);
   const { transport, zugestellt } = fakeTransport();
 
-  await versende({ job, art: 'nachfass', weg: 'senden', storage, profile, transport });
+  await versende({ job, art: 'nachfass', ...NACHFASS, weg: 'senden', storage, profile, transport });
 
   assert.equal(zugestellt[0].email.subject, 'Bewerbung als Junior Developer bei Test GmbH');
 });
@@ -199,8 +210,8 @@ test('jede der vier Kombinationen schreibt ihre eigene Zeile ins Mail-Log', asyn
 
   await versende({ job, art: 'bewerbung', weg: 'entwurf', storage, profile, transport, logPath });
   await versende({ job, art: 'bewerbung', weg: 'senden', storage, profile, transport, logPath });
-  await versende({ job, art: 'nachfass', weg: 'entwurf', storage, profile, transport, logPath });
-  await versende({ job, art: 'nachfass', weg: 'senden', storage, profile, transport, logPath });
+  await versende({ job, art: 'nachfass', ...NACHFASS, weg: 'entwurf', storage, profile, transport, logPath });
+  await versende({ job, art: 'nachfass', ...NACHFASS, weg: 'senden', storage, profile, transport, logPath });
 
   const log = await readFile(logPath, 'utf8');
   for (const aktion of ['drafted', 'sent', 'followup-drafted', 'followup-sent']) {
@@ -248,4 +259,97 @@ test('Senden: nach einem Fehlschlag ist die Sperre wieder frei', async (t) => {
   const { transport, zugestellt } = fakeTransport();
   await versende({ job, art: 'bewerbung', weg: 'senden', storage, profile, transport });
   assert.equal(zugestellt.length, 1);
+});
+
+test('Bewerbung mit Lebenslauf-Daten: Mail nur Einstieg + Stack-Satz, Anhänge aus anhaenge()', async (t) => {
+  const job = bewerbung({ description: 'Wir suchen TypeScript und Docker.' });
+  const { dir, storage } = await arbeitsplatz(t, job);
+  await writeFile(join(dir, 'data', 'anschreiben', `${anschreibenName(job)}.md`), 'Erster Absatz.\n\nZweiter Absatz.\n\nDritter Absatz.', 'utf8');
+  const { transport, zugestellt } = fakeTransport();
+  const lebenslauf = {
+    name: 'Test Person', titel: 'Dev', kurzprofil: '', kontakt: {}, kenntnisse: { Tools: ['Docker'] },
+    projekte: [{ name: 'Alpha', untertitel: 'Plattform, live', punkte: [], tech: ['TypeScript', 'Docker'] }],
+    berufserfahrung: [], ausbildung: [], sprachkenntnisse: [], zertifikate: [],
+  };
+  let briefBekommen = '';
+  const anhaenge = async (_j: Job, _p: ProfileData, brief: string) => {
+    briefBekommen = brief;
+    return [{ filename: 'Anschreiben_Test_Person.pdf', path: 'a.pdf' }];
+  };
+
+  await versende({ job, art: 'bewerbung', weg: 'entwurf', storage, profile, transport, lebenslauf, anhaenge });
+
+  const text = zugestellt[0].email.text;
+  assert.match(text, /\n\nErster Absatz\. TypeScript und Docker habe ich in meinem Projekt Alpha \(Plattform\) eingesetzt\.\n\n/);
+  assert.doesNotMatch(text, /Zweiter Absatz/);
+  assert.match(text, /mein Anschreiben, meinen Lebenslauf und technische Details/);
+  assert.match(briefBekommen, /Dritter Absatz/);
+  assert.deepEqual(zugestellt[0].email.attachments, [{ filename: 'Anschreiben_Test_Person.pdf', path: 'a.pdf' }]);
+});
+
+test('Englischer Brief (sprache en): englischer Betreff, Anrede, Gruß, Anfang bleibt groß', async (t) => {
+  const job = bewerbung({ sprache: 'en' });
+  const { storage } = await arbeitsplatz(t, job);
+  const { transport, zugestellt } = fakeTransport();
+
+  await versende({ job, art: 'bewerbung', weg: 'entwurf', storage, profile, transport, lebenslauf: null });
+
+  const mail = zugestellt[0].email;
+  assert.equal(mail.subject, 'Application for Junior Developer at Test GmbH');
+  assert.match(mail.text, /^Dear Hiring Team,\n\nDer Brieftext\./);
+  assert.match(mail.text, /Please find my CV attached\./);
+  assert.match(mail.text, /Kind regards/);
+  assert.doesNotMatch(mail.text, /Sehr geehrte|Mit freundlichen/);
+});
+
+test('Nachfass auf Englisch: gleicher Betreff wie die Bewerbung, Datum en-GB', async (t) => {
+  const job = bewerbung({ sprache: 'en', status: 'gesendet', sentAt: '2026-11-03T10:00:00.000Z' });
+  const { storage } = await arbeitsplatz(t, job);
+  const { transport, zugestellt } = fakeTransport();
+
+  await versende({ job, art: 'nachfass', ...NACHFASS, weg: 'entwurf', storage, profile, transport });
+
+  const mail = zugestellt[0].email;
+  assert.equal(mail.subject, 'Application for Junior Developer at Test GmbH');
+  assert.match(mail.text, /Since my last mail about my application for Junior Developer \(3 November 2026\)/);
+  assert.match(mail.text, /• JEV: New model\./);
+});
+
+test('Nachfass: Inserat offline → nichts zugestellt, inseratOffline gesetzt, Status bleibt', async (t) => {
+  const job = bewerbung({ status: 'gesendet', sentAt: '2026-09-01T08:00:00.000Z' });
+  const { storage } = await arbeitsplatz(t, job);
+  const { transport, zugestellt } = fakeTransport();
+  const jetzt = new Date('2026-11-17T09:00:00.000Z');
+
+  await assert.rejects(
+    versende({ job, art: 'nachfass', weg: 'senden', storage, profile, transport, now: () => jetzt, newsletter: async () => NEWS, online: async () => 'offline' }),
+    InseratOffline,
+  );
+  assert.equal(zugestellt.length, 0);
+  const gespeichert = await storage.get(job.id);
+  assert.equal(gespeichert?.status, 'gesendet');
+  assert.equal(gespeichert?.inseratOffline, jetzt.toISOString());
+  assert.equal(gespeichert?.followUps, undefined);
+});
+
+test('Nachfass: ohne Neuigkeit seit dem letzten Kontakt geht nichts raus', async (t) => {
+  const job = bewerbung({ status: 'gesendet', sentAt: '2026-09-01T08:00:00.000Z' });
+  const { storage } = await arbeitsplatz(t, job);
+  const { transport, zugestellt } = fakeTransport();
+
+  await assert.rejects(
+    versende({ job, art: 'nachfass', weg: 'senden', storage, profile, transport, online: async () => 'online', newsletter: async () => ({ eintraege: [], aktivitaet: { commits: 40, projekte: ['JobBot'] } }) }),
+    /nichts Neues/,
+  );
+  assert.equal(zugestellt.length, 0);
+});
+
+test('Nachfass: Stichtag ist der letzte Kontakt, nicht das Sendedatum', async (t) => {
+  const job = bewerbung({ status: 'gesendet', sentAt: '2026-09-01T08:00:00.000Z', followUps: [{ at: '2026-11-10T08:00:00.000Z', via: 'sent' }] });
+  const { storage } = await arbeitsplatz(t, job);
+  const { transport } = fakeTransport();
+  let stichtag: Date | null = null;
+
+  await versende({ job, art: 'nachfass', weg: 'entwurf', storage, profile, transport, online: async () => 'unbekannt', newsletter: async seit => { stichtag = seit; return NEWS; } });
+  assert.equal(stichtag!.toISOString(), '2026-11-10T08:00:00.000Z');
 });

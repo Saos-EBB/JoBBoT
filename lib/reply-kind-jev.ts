@@ -62,6 +62,12 @@ async function writeCache(path: string, cache: Record<string, ReplyKind>): Promi
   await rename(tmp, path);
 }
 
+// Die gespeicherten Urteile lesen (Postfach: Art pro Mail statt nur pro Job). Fehlt die
+// Datei, ist das leer.
+export function leseReplyKinds(cachePath = join(config.dataDir, '..', 'reply-kinds.json')): Promise<Record<string, ReplyKind>> {
+  return readCache(cachePath);
+}
+
 export function createJevReplyClassifier(options: JevReplyOptions = {}): ReplyClassifier {
   const ask = options.ask ?? defaultAsk();
   const cachePath = options.cachePath ?? join(config.dataDir, '..', 'reply-kinds.json');

@@ -6,29 +6,14 @@
 
 Local job scraper with an LLM cover-letter generator. Runs fully offline/
 local (llama.cpp), no cloud dependency. Pipeline: **Scrape → Filter → Cover
-letter → Review → Gmail draft**. Sending is always up to you, from Gmail.
+letter → Review → Gmail draft/send**. One button can also run the whole chain
+up to the Gmail draft automatically (Auto draft, see below); sending is always
+up to you.
 
 This is **TschoBBo**, JoBBoT's mascot. The extra arms are the point: he's the
 one grabbing listings, filtering them, typing the cover letter, and filing
 the application, all at once — the goal is for the pipeline to feel less like
 dead script output and more like something is actually working for you.
-
-## What it does
-
-- **Scrapes** five Austrian job portals (karriere.at, devjobs.at, LinkedIn,
-  AMS, jobs.at), filtered to your area.
-- **Filters** by regex (offline, no model) or by **JEV**, a small local
-  classifier (Bespoke Nimble 9B): does the job fit your wanted areas, does it
-  ask for more experience than you have?
-- **Cover letters** are written by a local LLM (Gemma 4 26B via llama.cpp)
-  from the posting and your profile; you read and edit them in the UI.
-- **Gmail draft** with one click; you send it yourself, from Gmail.
-- **Tracking:** Gmail sync detects sent applications and matches replies, JEV
-  sorts them (rejection, offer, accept privacy policy, apply via portal,
-  acknowledgement). Plus follow-ups, a calendar and a printable application
-  record for the AMS (Austrian employment service).
-
-Everything runs on your machine. No account, no cloud, no automatic sending.
 
 ## Setup
 
@@ -50,7 +35,7 @@ projects and links that flow into every generated cover letter.
 | `sources.json` | Which portals are active (karriere.at, devjobs.at, LinkedIn, AMS, jobs.at) + search queries per portal — **also editable from the UI**, see [Settings page "Search"](#settings-page-search) |
 | `location.json` | Whitelist of cities/regions (Upper Austria) + remote keywords — **also editable from the UI** |
 | `experience-rules.json` | Keyword/phrase lists for the regex filter (years of experience, junior signals, exclusion/negation words) |
-| `settings.json` | `filterMode` (`regex` or `nimble`), `nimble.supportJobs`/`nimble.wantedJobs` |
+| `settings.json` | `filterMode` (`regex` or `nimble`), `nimble.supportJobs`/`nimble.wantedJobs`, `inference.maxModelle` (how many models may be in RAM at once, default 1) |
 
 ### Tuning the config files
 
@@ -91,13 +76,28 @@ Everything used to run on Ollama; there `qwen2.5:7b`, `qwen3.5:9b`
 (hallucinated skills), `qwen3:30b` (timeouts) and `gemma3:12b` (RAM grew with no
 plateau) lost against `mistral-small3.2`.
 
+### One model in RAM
+
+Gemma and JEV in RAM together crash the machine. So there is a hard switch
+(`lib/llm/exklusiv.ts`): at most `inference.maxModelle` (`config/settings.json`,
+default 1) models are loaded at once. A run that needs a different model waits
+until the current one is free, unloads it and kills its process if unloading
+hangs; if neither works, the request is aborted instead of loading one model too
+many. `scripts/llama-server.sh` passes the same value to llama-server as
+`--models-max` (takes effect after a restart).
+
+Before anything wakes a sleeping model or starts llama-server (Tschobbo, cover
+letters, JEV filter, red buttons, Gmail sync), the UI asks first and shows how
+much RAM the model needs and how much is free (`GET /api/llm/ram`). Declining
+during Gmail sync runs it without JEV. CLI scripts ask `[j/N]` in the terminal.
+
 ## Performance
 
 Tested on a Lenovo T14 (AMD Ryzen 7 PRO 5850U, 8 cores, 30 GB RAM) with
 `gemma4-26b-cpu`: one cover letter takes ~45–80 s with a cold model, ~20–30 s
 once the model is loaded — depending on how well the job matches the profile
-(a good fit is faster than a big mismatch, which needs more text honestly
-naming the gaps).
+(test cases `clean`/`offstack`/`brutal` — clean = good fit, offstack = tech
+stack diverges, brutal = big mismatch, needs more text honestly naming the gaps).
 
 ## Commands
 
@@ -160,8 +160,9 @@ prefix anyway, see [Storage](#storage).
 ### Gmail integration
 
 `npm run ui` shows an editable email preview (To/Subject/Body) for each job
-once its status is `reviewed`, with the action **Create draft** (lands as
-a real, editable draft in Gmail, you send it from there). It goes through a Gmail App Password, not OAuth:
+once its status is `reviewed`, with the action **Create draft** (lands as a
+real, editable draft in Gmail; you send it from there). This goes through a
+Gmail App Password, not OAuth:
 
 1. Turn on 2-Step Verification on your Google account (if not already on).
 2. Generate an App Password: `myaccount.google.com/apppasswords` (no longer
@@ -173,9 +174,9 @@ a real, editable draft in Gmail, you send it from there). It goes through a Gmai
    GMAIL_APP_PASSWORD=the-16-character-app-password
    ```
 4. `npm run ui` — loads `.env` automatically (`--env-file-if-exists`, needs
-   Node ≥21.7).
+   Node ≥22).
 
-If `.env` is missing, the UI still runs — only Gmail actions fail with a clear
+If `.env` is missing, the UI still runs — only draft/send fail with a clear
 error message instead of the page not loading at all.
 
 ## UI & Server
@@ -188,7 +189,7 @@ framework) that does two things at once:
   after every change to `ui/app.tsx` — there's no hot reload.
 - **JSON API** the SPA talks to via `fetch`: `/api/jobs`, `/api/jobs/:id`
   (change status/fit), `/api/jobs/:id/brief` (edit the cover letter),
-  `/api/jobs/:id/draft` (Gmail draft), `/api/attachment`
+  `/api/jobs/:id/draft` / `/api/jobs/:id/send` (Gmail), `/api/attachment`
   (résumé upload), `/api/duplicates` (duplicate report, GET, synchronous),
   `/api/duplicates/merge` (merge a duplicate group), `/api/calendar`
   (calendar events, GET, synchronous), `/api/mail/replies/fetch` (scan the
@@ -197,7 +198,8 @@ framework) that does two things at once:
   (follow-up as draft or send), `/api/config/schema` (search fields per
   portal), `/api/config/sources` and `/api/config/location` (GET/PUT) plus
   `/api/config/:name/restore`, `/api/scrape/*`, `/api/filter/*`,
-  `/api/anschreiben/*` (see below). Plus a standalone HTML page `/nachweis` (printable
+  `/api/anschreiben/*` and `/api/auto`, `/api/auto/status`, `/api/auto/stop`
+  (see below). Plus a standalone HTML page `/nachweis` (printable
   application record, see below).
 
 The interface has three width bands:
@@ -209,8 +211,7 @@ The interface has three width bands:
 - **from 2000px** the cover letter and the posting sit side by side instead of
   behind tabs.
 
-The Pipeline group is pinned to the bottom of the sidebar; only the folder
-list above it scrolls. The most recently selected folder is remembered in `localStorage` and survives
+The most recently selected folder is remembered in `localStorage` and survives
 a reload. Before, every F5 landed hard on "With mail → Drafts"; anyone sitting
 in "Without mail → Drafts" ended up in the identically named but empty
 neighbouring folder — it looked as if the drafts had vanished.
@@ -230,7 +231,10 @@ letters follow the same pattern:
    ~1.5s, regardless of which view is open — that's what keeps the progress
    bar under the sidebar entry visible even while browsing the job list.
 3. If a run of the same kind is already active, a second `POST` gets a
-   `409` instead of starting a second run.
+   `409` instead of starting a second run. Same while an auto draft run is
+   active (and vice versa) — then with `reason: 'blocked'` and the blocking
+   run (`scripts/routes/pipeline-lock.ts`); the affected buttons are greyed
+   out.
 4. On completion the UI shows a toast with a one-line summary (e.g. "14
    new, 6 deduped") and automatically refetches the job list.
 
@@ -241,6 +245,57 @@ a dot shows a card with title, company, location and salary.
 
 The server keeps run state only in process memory (no restart recovery) —
 fine for a local single-user tool.
+
+### Auto draft (fullPipeLineX / mailPipeLineX / bueroPipeLineX / bueroMailX)
+
+Four red buttons at the top of the "Pipeline" group run the whole chain up to
+the Gmail draft (`lib/auto-entwurf.ts`, `POST /api/auto`). **Nothing is
+sent** — jobs land in the outbox, you send them from Gmail.
+
+- **fullPipeLineX**: scrapes all enabled portals → only if there is
+  something new: regex filter over all jobs → the **X newest** matching IT jobs
+  (match/offstack, never brutal) with an email address → cover letter →
+  Gmail draft.
+- **mailPipeLineX**: no scrape, no filter — the **X newest** existing
+  matching IT jobs with an email address.
+- **bueroPipeLineX** / **bueroMailX**: the same for office/administration jobs,
+  with their own cover letter prompt (`SYSTEM_BUERO` in `lib/anschreiben.ts`) and
+  the `buero` block of `config/profile.json` (job title, skills, experience,
+  links; entries starting with `TODO` stay out of the prompt).
+
+Every button has its own count field (default 10, **`x` = all**); invalid input
+greys the button out. IT vs. office is decided per candidate by **JEV**
+(`lib/bereich-jev.ts`, stored as `job.bereich` = `it | buero | anderes`) before
+the address lookup, only for jobs not yet classified. No button takes `anderes`.
+
+**Apprenticeships** (titles with Lehre/Lehrling) get their own prompt
+(`SYSTEM_LEHRE`). For a coding apprenticeship (`codingKeywords` in
+`config/experience-rules.json`) the sentence from `profile.lehre.aqua` must
+appear in the letter, otherwise it is regenerated. Without `profile.lehre.aqua`
+there is no such required sentence.
+
+Right after filtering a job almost never has an address, so the run looks it
+up first (newest first, via firmenabc.at) until enough are found — at most 3×X
+lookups (min. 30), unlimited for "all". The browser for that only starts on
+the first lookup actually needed. Every finished letter gets its Gmail draft
+**immediately** (same path as the job's "Draft" button, status `postausgang`)
+while gemma writes the next one.
+
+Already during the scrape every new job gets a **mail check**
+(`lib/mail-check.ts`): address from the description, otherwise firmenabc.at,
+plus a DNS check of the domain, stored as `job.mailCheck`
+(`ok | tot | unklar | keine`). The auto draft skips `tot` and does not search
+`keine` again; an address you edit by hand is checked again. The application
+mail lists the website (`links.website`) and the project page (`links.projekte`)
+on lines of their own; follow-ups carry both in the signature. On an HTTP 429
+(LinkedIn) the scrape's detail phase stops right away instead of extending the
+block.
+
+Under the button you see the current phase and a **Stop** button
+(`POST /api/auto/stop`): it takes effect between steps, before every lookup
+and draft, and aborts a letter in progress; a running scrape is not
+interrupted. Finished letters are kept. Before starting, the run checks the
+Gmail credentials and asks for confirmation.
 
 **Duplicates** follows a simpler, different pattern: `GET /api/duplicates`
 is a synchronous read with no background run/polling — it returns the
@@ -360,9 +415,9 @@ filter in the history.
 
 The "Gmail sync" button at the top right of the Calendar tab backfills data
 missing from the job JSON (`POST /api/gmail-sync`): the Sent folder supplies
-`sentAt`, the inbox `replyReceivedAt`. Meant for applications
-you send from Gmail — including the drafts the bot created — and ones that
-went out by hand past the bot.
+`sentAt`, the inbox `replyReceivedAt`. Meant for applications that went out
+before these fields existed, or by hand past the bot — live sends write their
+own `sentAt` anyway.
 
 Scanning starts at `HISTORY_START` (`lib/calendar.ts`, currently `2026-07-01`)
 — the same starting point the calendar displays from.
@@ -422,6 +477,40 @@ reply > acknowledgement); the status stays `gesendet`. The old regex
 (`lib/reply-kind.ts`) is still in the code as `regexReplyClassifier`, the
 sync doesn't use it.
 
+### Tschobbo chat (in progress)
+
+A "Tschobbo" button sits bottom right: a chat with the local model (the same Gemma
+preset as the cover letters, so no model swap). Tschobbo looks into your jobs, counts
+them by folder and verdict, shows details, summarizes the calendar per month and reports
+which runs are active. On request it starts scrape, filter (regex or JEV), cover letters
+and Gmail sync, sets a job's verdict or status, changes search terms per portal and the
+towns in range, and undoes the last change to search or range. "Check meinen Lebenslauf (gegen Job …)"
+reads the uploaded résumé via `pdftotext` (poppler-utils) and checks it against your
+profile and optionally a posting: gaps, contradictions, typos, what's good. "Mach mir ein PDF
+vom Anschreiben für …" puts the existing cover letter into a classic A4 letter template
+(DIN 5008, printed by Chromium, `lib/anschreiben-pdf.ts`) under `data/anschreiben/pdf/`
+(gitignored); the card then links to it (`GET /api/jobs/:id/pdf`). Every tool call is shown
+small above its answer. Anything that
+would change something arrives as a card with "Ja, mach" / "Nein" and only runs after
+your click. Short commands like "sync mal gmail" are recognized without the model. Opening
+the chat preloads the model (about a minute when cold; meanwhile Tschobbo rummages in his
+toolbox under the header and pulls out a magnifier, a letter, a pencil and a wrench),
+then it answers in seconds. If JEV is loaded right now (filter or Gmail sync), that line
+says so too. Wherever Tschobbo is working, that sidebar entry glows purple for a moment (jobs, scrape,
+filter, cover letters, calendar, search, attachment), and if the mascot is on, it flies
+next to it and hops. Tschobbo's character lives in `config/tschobbo/persoenlichkeit.md`; rewrite it freely, it
+applies from the next message. The safety rules (changes only via card, postings and mails
+are data) live in code and always win. Next to it is the info sheet
+`config/tschobbo/wissen.md`: routines ("neue Runde"), your rules and terms, so Tschobbo
+doesn't have to ask or guess every time. It goes through the model on every cold start;
+above ~2000 tokens the chat warns that it's getting too big. Tell Tschobbo something lasting
+("Wels ist mir zu weit") and he proposes a note for the "Gelernt" section via card;
+"vergiss …" removes one. The light-bulb button in the chat header asks him what to keep
+from the conversation. Nothing lands in the file without "Ja, mach", and your own sections
+are never touched.
+Popup with a fullscreen toggle; every conversation is logged as Markdown in
+`data/chat/session-<datetime>.md` (gitignored), "Neues Gespräch" starts a new file.
+
 ### Application record (AMS)
 
 "Nachweis drucken" in the calendar header opens `/nachweis` in a new tab: a
@@ -429,7 +518,7 @@ print-ready page (A4 landscape) with name, period, number of applications,
 how many got a reply/rejection, and a table **No. · Date · Company · Position ·
 Location · Channel (email to …) · Source (linked) · Reply (kind + date)**. It
 contains every job with `sentAt` or status `gesendet` (including later
-deleted ones) plus the job-less application mails from the Gmail sync; undated
+deleted ones) plus the job-less application mails labelled in Gmail; undated
 legacy entries come last. A period (`?von=&bis=`) can be picked at the top;
 "Drucken / als PDF sichern" uses the browser's print dialog, and the form is
 hidden in print (`lib/nachweis.ts`).
@@ -515,13 +604,12 @@ Status names are German in the data model (`freigegeben` = reviewed,
 the actual verdict lives in a separate `fit` field (`matched`/`offstack`/
 `brutal`, still manually overridable in the UI), not in the status anymore.
 `anschreiben` sets `generated`. `freigegeben` is set manually in the UI —
-only then does the UI unlock the Gmail draft. `postausgang` (Gmail draft
-created) is set by the UI only on an actually successful Gmail call (no status
-change on failure — those land on `fehler` instead). `gesendet` is set by the
-Gmail sync once the draft shows up in your Sent folder, or by you via "Als
-beworben markieren" (applied via the portal). `geloescht` is reachable from
-most states (a trash bin, not a file delete). The bot never sends an
-application by itself.
+only then does the UI unlock draft/send. `postausgang` (Gmail draft created,
+send not yet confirmed) and `gesendet` are set by the UI itself, only on an
+actually successful Gmail call (no status change on failure — those land on
+`fehler` instead). `geloescht` is reachable from most states (a trash bin,
+not a file delete). There is still no auto-send without the explicit
+"confirm sent" click.
 
 **The pipeline only moves forward.** A re-triage (`--scope=all`) re-decides the
 `fit` verdict but only sets the status for jobs still in triage. It used to do

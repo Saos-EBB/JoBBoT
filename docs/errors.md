@@ -1,3 +1,29 @@
+## 2026-11-14 — firmenabc ordnet Adressen fremder Firmen zu
+**Symptom:** Bewerbungen gingen an falsche Firmen (Audit 31.10.); nachgespielt wählte die Suche nach „S&T AG“ die Agentur „Engel Helene“.
+**Ursache:** `isMatch` in `lib/find-email.ts` prüfte nur, ob ein normalisierter Name im anderen enthalten ist. Kurze Kerne („st“, „noir“, „bmw“) stecken in vielen fremden Namen.
+**Fix:** Treffer nur bei gleichem Kernnamen (Rechtsform und allgemeine Zusätze entfernt). Nachprüfung 2026-11-14 (`scripts/one-off/mail-nachpruefung.ts`, 199 Firmen): mindestens 13 gesendete Firmen bekamen die Adresse eines fremden, nur ähnlich benannten Eintrags (z. B. ANDRITZ → Apotheke Andritz, KEBA → Lokal TANIS, Oberbank → SV Oberbank Ried, ABB → BAT Bau). Ob die 5 Fälle aus dem Audit darunter sind, ist nicht einzeln abgeglichen.
+
+## 2026-11-15 — Lebenslauf-Test rot nach dem ersten echten Versand
+**Symptom:** `echter Lebenslauf: feste Fassung …` fand kein gerendertes HTML.
+**Ursache:** Der Test nutzte das echte `data/lebenslauf/`; nach dem fullSend-Lauf lagen die Fassungs-PDFs schon dort, der Fake-Renderer wurde nie aufgerufen.
+**Fix:** Test prüft über den Inhalts-Hash im Dateinamen statt über das gerenderte HTML.
+
+## 2026-11-15 — Briefe scheitern dreimal an derselben Floskel
+**Symptom:** 11 von 90 Briefen im fullSend-Lauf übersprungen, alle mit "Floskel gefunden" (10× "fundiert"), obwohl der Prompt das Wort verbietet.
+**Ursache:** Die Regenerierung schickte den unveränderten Prompt; das Modell sah nie, warum der Brief abgelehnt wurde, und griff bei Büro-Inseraten mit "fundierte Kenntnisse" wieder dazu.
+**Fix:** Neuversuch mit abgelehnter Antwort + Grund (`nachfass` in `generateAnschreiben`).
+
+## 2026-11-14 — mailSucheX: 11 Suchen fehlgeschlagen (Timeout)
+**Symptom:** `mailSucheX` meldet „11 Suchen fehlgeschlagen“, die Jobs bleiben ohne `mailCheck`.
+**Ursache:** firmenabc.at antwortet zeitweise sehr langsam (nachgemessen: derselbe Aufruf einmal 35 s, gleich danach 1,5 s); die knappen Timeouts (10 s Laden, 5 s Warten) reißen dann. Der genaue Fehlertext stand nur im Terminal des UI-Servers, nicht geprüft.
+**Fix:** `mitWiederholung` in `lib/find-email.ts`: bis zu 3 Versuche pro Firma, Pausen 2 s / 6 s.
+
+## 2026-10-20 — Chat: Gmail-Sync endet mit "fetch failed"
+
+**Symptom:** Im Tschobbo-Chat Gmail-Sync bestätigt, nach 5 Minuten "Fehler: fetch failed". Der Sync lief trotzdem weiter und schrieb seine Ergebnisse (reply-kinds.json 3 Minuten später).
+**Ursache:** Die Chat-Werkzeuge riefen die eigene API mit Nodes `fetch` (undici) auf; das bricht nach 300 s ohne Antwort-Header ab. `POST /api/gmail-sync` antwortet erst am Ende, und mit Gmail lesen, JEV-Modellwechsel und Antwort-Art vieler neuer Mails dauerte er länger. Nachgestellt mit einem Server, der 310 s wartet: fetch → "fetch failed", node:http → Antwort.
+**Fix:** `httpApi` in `lib/chat/tools.ts` nutzt `node:http` (kein Header-Timeout).
+
 ## 2026-10-19 — Gmail-Sync erkennt 0 von 358 gesendeten Bewerbungen
 
 **Symptom:** Nach dem Sync hatte kein Job `sentAt`, obwohl alle Bewerbungen in Gmail gelabelt sind.

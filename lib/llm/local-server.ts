@@ -4,6 +4,29 @@
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1', '[::1]'];
 
+// Vor dem Start fragen (RAM): im Terminal per j/N, ohne Terminal (Cron, Pipes) ohne
+// Frage. Die UI fragt selbst im Browser (ui/hooks/ram-frage.ts) und setzt deshalb in
+// scripts/ui-server.ts eine Freigabe ohne Rückfrage — sonst hinge der Request an einer
+// Frage im Server-Terminal.
+export type StartFrage = (label: string) => Promise<boolean>;
+
+async function frageImTerminal(label: string): Promise<boolean> {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return true;
+  const { createInterface } = await import('node:readline/promises');
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const antwort = await rl.question(`${label} ist aus. Starten? Das Modell belegt beim Laden viel RAM (Gemma ~16 GB, JEV ~9 GB). [j/N] `);
+    return /^(j|ja|y|yes)$/i.test(antwort.trim());
+  } finally {
+    rl.close();
+  }
+}
+
+let startFrage: StartFrage = frageImTerminal;
+export function setStartFrage(frage: StartFrage): void {
+  startFrage = frage;
+}
+
 export async function probe(url: string): Promise<boolean> {
   try {
     return (await fetch(url, { signal: AbortSignal.timeout(1500) })).ok;
@@ -28,6 +51,9 @@ export async function ensureLocalServer(opts: {
   const { hostname } = new URL(host);
   if (!LOCAL_HOSTS.includes(hostname)) {
     throw new Error(`${label} unter ${host} nicht erreichbar (Remote-Host, kein Autostart)`);
+  }
+  if (!(await startFrage(label))) {
+    throw new Error(`${label} ist aus — Start abgelehnt (RAM).`);
   }
   start();
   const deadline = Date.now() + timeoutMs;

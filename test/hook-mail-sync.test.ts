@@ -150,13 +150,13 @@ test('createDraft: bei Erfolg patcht Status auf postausgang und schließt das De
 });
 
 test('createDraft: bei Fehlschlag ein err-Toast, kein Patch', async (t) => {
-  t.after(withFetch((async () => ({ ok: false, json: async () => ({ error: 'IMAP down' }) } as Response)) as typeof fetch));
+  t.after(withFetch((async () => ({ ok: false, json: async () => ({ error: 'SMTP down' }) } as Response)) as typeof fetch));
   const { said, patched, result, unmount } = setup();
 
   await act(async () => { await result.current.createDraft('j1', 'firma@example.com'); });
 
   assert.deepEqual(patched, []);
-  assert.deepEqual(said, [['IMAP down', 'err']]);
+  assert.deepEqual(said, [['SMTP down', 'err']]);
   unmount();
 });
 
@@ -177,5 +177,23 @@ test('createDraft: schneller Mehrfachklick feuert nur EINEN Request', async (t) 
   await act(async () => { release(); await alle; });
   assert.equal(calls, 1);
   assert.equal(result.current.sendingIds.has('j1'), false);
+  unmount();
+});
+
+test('syncGmail(false): ohne JEV, keine RAM-Abfrage, Hinweis nennt keinen Fehler', async (t) => {
+  const urls: string[] = [];
+  t.after(withFetch((async (url: string) => {
+    urls.push(String(url));
+    return {
+      ok: true,
+      json: async () => ({ seit: null, sentGescannt: 1, markiert: 0, sentGefuellt: 0, ohneJob: 0, replyGefuellt: 0, ohneArt: 2 }),
+    } as Response;
+  }) as typeof fetch));
+  const { said, result, unmount } = setup();
+
+  await act(async () => { await result.current.syncGmail(false); });
+
+  assert.deepEqual(urls, ['/api/gmail-sync?jev=0']);
+  assert.match(said[0][0], /2 ohne Einstufung \(ohne JEV\)/);
   unmount();
 });

@@ -83,3 +83,11 @@ test('die echte config/sources.json erfüllt alle Schemata', async () => {
     }
   }
 });
+
+test('bereich ist kein Portal-Feld, nur it/buero erlaubt', () => {
+  assert.deepEqual(checkQuery(schema, { keyword: 'x', bereich: 'it' }), []);
+  assert.deepEqual(checkQuery(schema, { keyword: 'x', bereich: 'buero' }), []);
+  const p = checkQuery(schema, { keyword: 'x', bereich: 'remote' });
+  assert.deepEqual(p, [{ kind: 'bereich', value: 'remote' }]);
+  assert.match(describeProblem(p[0]), /erlaubt: it, buero/);
+});

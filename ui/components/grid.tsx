@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 
 // Spiegelt GridUnitEvent aus scripts/ui-server.ts — ein SSE-Event pro abgeschlossener
 // Grid-Zeile (Seite/Batch/Anschreiben-Item), siehe LoadGrid weiter unten.
-export type GridUnitEvent = { section: string; sectionLabel: string; row: string; items: LoadGridSquare[] };
+export type GridUnitEvent = { section: string; sectionLabel: string; row: string; items: LoadGridSquare[]; live?: boolean };
 
 // Ein Grid-Muster für alle drei Lade-Anzeigen (Scrape/Filter/Anschreiben) statt drei
 // eigener Implementierungen — Abschnitt (z.B. Quelle) -> Zeile (z.B. Batch) -> Quadrate
@@ -24,7 +24,8 @@ export type LoadGridSquare = {
   preview?: GridPreview;
 };
 export type GridPreview = { title: string; company: string; location?: string | null; salary?: string | null };
-export type LoadGridRow = { key: string; squares: LoadGridSquare[] };
+// live: Punkte kommen einzeln dazu (siehe GridUnitEvent) — jeder neue poppt sofort.
+export type LoadGridRow = { key: string; squares: LoadGridSquare[]; live?: boolean };
 export type LoadGridSection = { key: string; label: string; rows: LoadGridRow[] };
 
 export const ROW_DURATION_MS = 4000;
@@ -47,7 +48,8 @@ export function LoadGrid({ sections, ghost }: { sections: LoadGridSection[]; gho
             // Feste Gesamtdauer pro Zeile (Kevin: "eine Zeile auf 4 Sek") statt fixem
             // Versatz pro Quadrat — sonst bräuchte eine 10er-Zeile 10x so lang wie eine
             // 1er-Zeile (Anschreiben). Bei 1 Quadrat entfällt der Versatz automatisch.
-            const step = ROW_DURATION_MS / r.squares.length;
+            // Live-Zeilen: kein Versatz, ein neu angekommener Punkt erscheint sofort.
+            const step = r.live ? 0 : ROW_DURATION_MS / r.squares.length;
             // Gleich für jedes Quadrat der Zeile — erst wenn ALLE erschienen sind
             // (letztes Quadrat bei (n-1)*step + Pop-Dauer), färbt sich die Zeile ein.
             const revealDelay = (r.squares.length - 1) * step + POP_DURATION_MS;
@@ -129,11 +131,14 @@ export function LoadGridPanel({ running, sections, onClose, ghost }: { running: 
 // von Scrape/Filter/Anschreiben gleichermaßen genutzt, damit die Anhänge-Logik nicht
 // dreimal geschrieben wird.
 export function appendGridRow(sections: LoadGridSection[], e: GridUnitEvent): LoadGridSection[] {
-  const row: LoadGridRow = { key: e.row, squares: e.items };
+  const row: LoadGridRow = { key: e.row, squares: e.items, live: e.live };
   const idx = sections.findIndex(s => s.key === e.section);
   if (idx === -1) return [...sections, { key: e.section, label: e.sectionLabel, rows: [row] }];
   const next = [...sections];
-  next[idx] = { ...next[idx], rows: [...next[idx].rows, row] };
+  const rows = next[idx].rows;
+  // Gleiche Zeile nochmal (live) → ersetzen statt eine zweite anhängen.
+  const vorhanden = rows.findIndex(r => r.key === e.row);
+  next[idx] = { ...next[idx], rows: vorhanden === -1 ? [...rows, row] : rows.map((r, i) => i === vorhanden ? row : r) };
   return next;
 }
 

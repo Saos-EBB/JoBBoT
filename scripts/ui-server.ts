@@ -13,8 +13,15 @@ import { handleDuplicatesRoutes } from './routes/duplicates.ts';
 import { handleScrapeRoutes } from './routes/scrape.ts';
 import { handleFilterRoutes } from './routes/filter.ts';
 import { handleAnschreibenRoutes } from './routes/anschreiben.ts';
+import { handleAutoRoutes } from './routes/auto.ts';
+import { handleChatRoutes } from './routes/chat.ts';
 import { handleGmailRoutes } from './routes/gmail.ts';
 import { handleNachweisRoutes } from './routes/nachweis.ts';
+import { handleLlmRoutes } from './routes/llm.ts';
+import { handleFormularRoutes } from './routes/formular.ts';
+import { handlePostfachRoutes } from './routes/postfach.ts';
+import { handleOfflineCheckRoutes } from './routes/offline-check.ts';
+import { setStartFrage } from '../lib/llm/local-server.ts';
 
 function portFromArgs(): string | undefined {
   const flag = process.argv.find(a => a === '--port' || a.startsWith('--port='));
@@ -34,6 +41,8 @@ const TSCHOBBO_ASSETS = new Map<string, { path: string; type: string }>([
   ['/tschobbo-sheet.png', { path: join(import.meta.dirname, '..', 'ui', 'tschobbo-sheet.png'), type: 'image/png' }],
   // Erstes Frame aus tschobbo-sheet.png, auf 64×64 zugeschnitten.
   ['/favicon.png', { path: join(import.meta.dirname, '..', 'ui', 'favicon.png'), type: 'image/png' }],
+  // Meme im Filter-Tab, sichtbar solange JEV als Filtermodus gewählt ist.
+  ['/jev.webp', { path: join(import.meta.dirname, '..', 'ui', 'jev.webp'), type: 'image/webp' }],
   ['/tschobbo-blobs.png', { path: join(import.meta.dirname, '..', 'ui', 'tschobbo-blobs.png'), type: 'image/png' }],
   ['/tschobbo.js', { path: join(import.meta.dirname, '..', 'ui', 'tschobbo.js'), type: 'text/javascript; charset=utf-8' }],
   ['/tschobbo-session.js', { path: join(import.meta.dirname, '..', 'ui', 'tschobbo-session.js'), type: 'text/javascript; charset=utf-8' }],
@@ -45,6 +54,7 @@ const TSCHOBBO_ASSETS = new Map<string, { path: string; type: string }>([
 // Tschobbo-Assets, app.js) bleiben hier im Dispatcher, weil sie keine eigene Domäne sind.
 const routeHandlers: RouteHandler[] = [
   handleJobsRoutes,
+  handleLlmRoutes,
   handleCalendarRoutes,
   handleAttachmentRoutes,
   handleCcRoutes,
@@ -53,12 +63,55 @@ const routeHandlers: RouteHandler[] = [
   handleScrapeRoutes,
   handleFilterRoutes,
   handleAnschreibenRoutes,
+  handleAutoRoutes,
+  handleChatRoutes,
   handleGmailRoutes,
   handleNachweisRoutes,
+  handleFormularRoutes,
+  handlePostfachRoutes,
+  handleOfflineCheckRoutes,
 ];
+
+// Die UI fragt im Browser nach, bevor ein Lauf llama-server weckt (ui/hooks/ram-frage.ts) —
+// hier also ohne zweite Frage im Terminal, an der der Request hängen bliebe.
+setStartFrage(async () => true);
+
+// Schutz gegen CSRF und DNS-Rebinding: die API hört nur auf localhost, ist aber aus jedem
+// offenen Browser-Tab erreichbar. Host und Origin müssen daher zu diesem Server gehören.
+const ERLAUBTE_HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+const ERLAUBTE_ORIGINS = new Set([`http://localhost:${PORT}`, `http://127.0.0.1:${PORT}`]);
+// UI_HOST=0.0.0.0 (LAN-Betrieb): Host ist nicht festnagelbar, dann gilt Origin-Host == Host.
+const OFFENE_HOSTS = process.env.UI_HOST === '0.0.0.0';
+
+function apiGuard(req: import('node:http').IncomingMessage, url: URL): { status: number; msg: string } | null {
+  if (!url.pathname.startsWith('/api/')) return null;
+  const host = req.headers.host ?? '';
+  if (!OFFENE_HOSTS && !ERLAUBTE_HOSTS.has(host)) return { status: 403, msg: 'Host nicht erlaubt' };
+  // /api/formular/* ruft das Userscript per GM_xmlhttpRequest (Firefox: Origin
+  // moz-extension://…); dort schützt der Pflicht-Header X-Jobbot-Formular (routes/formular.ts).
+  const istFormular = url.pathname.startsWith('/api/formular/');
+  const origin = req.headers.origin;
+  if (origin !== undefined && !istFormular) {
+    let ok = false;
+    if (OFFENE_HOSTS) { try { ok = new URL(origin).host === host; } catch { ok = false; } }
+    else ok = ERLAUBTE_ORIGINS.has(origin);
+    if (!ok) return { status: 403, msg: 'Origin nicht erlaubt' };
+  }
+  const cl = req.headers['content-length'];
+  const hatBody = (cl !== undefined && cl !== '0') || req.headers['transfer-encoding'] !== undefined;
+  const istUpload = url.pathname === '/api/attachment'; // Roh-Datei (PDF), kein JSON
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && hatBody && !istUpload) {
+    const ct = (req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    if (ct !== 'application/json') return { status: 415, msg: 'Content-Type application/json erforderlich' };
+  }
+  return null;
+}
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://localhost:${PORT}`);
+
+  const blocked = apiGuard(req, url);
+  if (blocked) { res.writeHead(blocked.status, { 'Content-Type': 'text/plain; charset=utf-8' }).end(blocked.msg); return; }
 
   if (req.method === 'GET' && url.pathname === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -98,4 +151,7 @@ const server = createServer(async (req, res) => {
   res.writeHead(404).end('Not found');
 });
 
-server.listen(PORT, () => console.log(`JobBot UI: http://localhost:${PORT}`));
+// Nur auf localhost: die API liefert persönliche Daten und kann senden, ohne Login.
+// UI_HOST=0.0.0.0 öffnet sie bewusst fürs Netz (z. B. vom Handy aus).
+const HOST = process.env.UI_HOST ?? '127.0.0.1';
+server.listen(PORT, HOST, () => console.log(`JobBot UI: http://localhost:${PORT}`));

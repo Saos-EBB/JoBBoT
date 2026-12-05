@@ -1,0 +1,45 @@
+{
+  "_hinweis": "Regeln der Remote-Pipeline (lib/remote.ts). Alle Muster sind Regex, ohne Groß/Klein-Unterschied. regionErlaubt: Wörter in der Region des Inserats, die bedeuten, dass es auch aus Österreich geht — steht keins davon drin, fällt der Job raus. regionNeutral: Füllwörter, die allein nichts über die Region sagen. ausschluss: Sätze in der Beschreibung, die eine andere Region verlangen. ausschlussTitel: dasselbe, nur in Titel geprüft (\"U.S. Based\", \"APAC Python\") — in Beschreibungen hieße \"US-based\" oft nur der Firmensitz. hybrid: Zeichen für Büropflicht in Titel, Region oder Beschreibung. vorOrt: dasselbe, aber nur in Titel und Region geprüft (in Beschreibungen steht oft \"on-site interview\"). rollen: Titel, die nach IT-Support, Entwicklung oder Datenbank klingen. titelAus: zusätzlich zu senior/lead/principal (lib/title-filter.ts).",
+  "regionErlaubt": [
+    "worldwide", "world ?wide", "anywhere", "global(ly)?", "international",
+    "europe", "european", "eu", "emea", "eea", "cet", "cest", "utc ?\\+ ?[0-2]",
+    "dach", "austria", "österreich", "vienna", "wien", "linz", "upper austria", "oberösterreich"
+  ],
+  "regionNeutral": [
+    "remote( job)?", "full(y)? remote", "100 ?% remote", "remote[- ]first", "home ?office", "work from home", "wfh", "anywhere in the world"
+  ],
+  "ausschluss": [
+    "\\b(us|u\\.s\\.|usa|uk|canada|india|latam)[- ]?(only|based( candidates)? only)\\b",
+    "\\bmust (be )?(located|based|resid\\w*|live) in (the )?(us|usa|u\\.s\\.|united states|uk|united kingdom|canada|india|brazil|latam|latin america|germany|deutschland|philippines|australia)\\b",
+    "\\b(authori[sz]ed|eligible|legally able) to work in the (us|u\\.s\\.|united states|uk|united kingdom|canada)\\b",
+    "\\bus citizens?( only)?\\b",
+    "\\bw-?2 (only|employee|position)\\b",
+    "\\bwohn(sitz|haft|ort) in deutschland\\b",
+    "\\b(nur|ausschließlich) (in|innerhalb) deutschland\\w*\\b",
+    "\\binnerhalb deutschlands\\b"
+  ],
+  "ausschlussTitel": ["\\b(u\\.?s\\.?|usa|uk|us)[- ]?based\\b", "\\b(u\\.?s\\.?|usa|uk|latam|india|apac)\\b"],
+  "hybrid": [
+    "\\bhybrid(e|es|er)?\\b(?![- ]?(cloud|app|infrastru|it\\b|environment|umgebung))",
+    "\\b\\d+ (days?|tage?) (a|per|pro|in der|each) (week|woche)\\b[^.]{0,40}\\b(office|büro|vor ort)\\b",
+    "\\b(teilweise|anteilig) (im )?home ?office\\b",
+    "\\bhome ?office[- ]?(möglichkeit|anteil|tage?)\\b",
+    "\\bpräsenz(pflicht|tage?)\\b"
+  ],
+  "vorOrt": ["\\bon-?site\\b", "\\bin-office\\b", "\\bvor ort\\b"],
+  "rollen": [
+    "developer", "(software|application|web|app) development", "entwickl", "programm", "software", "engineer", "coder?\\b",
+    "front[- ]?end", "back[- ]?end", "full[- ]?stack", "web", "mobile", "app\\b",
+    "devops", "sre\\b", "site reliability", "cloud", "platform", "infrastructure",
+    "system ?admin", "sysadmin", "systemtechnik", "\\bit[- ]", "\\bit\\b", "netzwerk", "network",
+    "support", "help ?desk", "service ?desk", "technical (specialist|consultant)",
+    "database", "datenbank", "\\bdba\\b", "sql", "data (engineer|analyst)", "\\betl\\b",
+    "qa\\b", "test(er|ing)?\\b", "quality assurance",
+    "java", "python", "javascript", "typescript", "react", "angular", "node", "php", "\\.net", "c#"
+  ],
+  "titelAus": [
+    "\\bstaff\\b", "\\bsr\\.?\\b", "\\bhead of\\b", "\\bdirector\\b", "\\bvp\\b", "\\bchief\\b", "\\bmanager\\b", "\\bexpert\\b", "\\bmanaging\\b", "architect",
+    "business development", "\\bsales\\b", "recruit", "teacher", "tutor", "\\bmarketing\\b",
+    "\\bcustomer (support|service|success|care|experience)\\b", "\\bsupport (agent|advocate|representative|tutor)\\b"
+  ]
+}

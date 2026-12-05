@@ -8,6 +8,7 @@ skills-lock.json
 .understand-anything/
 data/jobs/**/*.json
 data/mail-events.json
+data/vorlauf-stand.json
 data/anschreiben/**/*.md
 data/attachments/*.pdf
 data/backup-*/
@@ -30,13 +31,44 @@ config/*.json.bak
 # React-Bau und überbrückt dafür prefers-reduced-motion. Werkzeug, kein Projektinhalt.
 ui/tschobbo-test.html
 
-# JEV-Urteile pro Antwort-Mail (lib/reply-kind-jev.ts) — Postfach-Inhalt, nicht ins Repo.
+# Lokale Zusatzmodule (scripts/routes/local-modules.ts) — nur auf dieser Maschine,
+# z. B. ein Auto-Modus, der direkt sendet.
+/local/
+
+# JEV-Urteile pro Antwort-Mail (lib/reply-kind-jev.ts) und Bench-Ausgaben mit Mailtexten
+# (scripts/one-off/reply-kind-bench.ts) — Postfach-Inhalt, nicht ins Repo.
 data/reply-kinds.json
 
-# Echte Logs (Bewerbungen, Firmen, Kontaktadressen) bleiben lokal.
-# Format-Beispiele: data/*.example.md
-data/mail-log.md
+# Tschobbo-Chat-Protokolle (lib/chat/session.ts) — enthalten, was du mit dem Chat besprichst.
+data/chat/
+
+# Anschreiben als PDF (lib/anschreiben-pdf.ts) — erzeugt aus den gitignorten Briefen.
+data/anschreiben/pdf/
+# Lebenslauf und Tech-Infos pro Job (lib/versand-anhaenge.ts), bei jedem Versand neu gebaut.
+data/lebenslauf/
+data/reply-bench/*
+!data/reply-bench/results.md
+
+# Mail-Nachprüfung (Adressen, privat)
+data/mail-nachpruefung/
+
+# Lokale Belege (Fullsend-Monitor, JEV-Urteile aus dem Filter-Bench): Arbeitsstand mit
+# persönlichen Daten, kein Projektinhalt.
+data/fullsend-monitor-*/
+data/filter-bench/jev-urteile.json
+
+# Persönliche Daten bleiben lokal (Vorlagen: config/*.example.json, data/*.example.md).
+config/lebenslauf.json
+config/lebenslauf.en.json
+config/lebenslauf-fassungen.json
+config/lebenslauf-fassungen.en.json
+config/neuigkeiten.json
 data/filter-log.md
+data/mail-log.md
+data/filter-bench/
+data/chat-bench/
+data/attachments/lebenslauf.html
+# Entwicklungs-/Agent-Dateien (nur im privaten Repo)
 CLAUDE.md
 AGENTS.md
 .scratch/

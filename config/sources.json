@@ -2,44 +2,112 @@
   "karriere.at": {
     "enabled": true,
     "queries": [
-      { "keyword": "junior-software-developer" },
-      { "keyword": "junior-entwickler" },
-      { "keyword": "softwareentwickler" },
-      { "keyword": "webentwickler" },
-      { "keyword": "java-junior" },
-      { "keyword": "fullstack-junior" },
-      { "keyword": "2nd-level-support" }
+      { "keyword": "junior-software-developer", "bereich": "it" },
+      { "keyword": "junior-entwickler", "bereich": "it" },
+      { "keyword": "softwareentwickler", "bereich": "it" },
+      { "keyword": "webentwickler", "bereich": "it" },
+      { "keyword": "java-junior", "bereich": "it" },
+      { "keyword": "fullstack-junior", "bereich": "it" },
+      { "keyword": "2nd-level-support", "bereich": "it" },
+      { "keyword": "buero", "bereich": "buero" },
+      { "keyword": "administration", "bereich": "buero" },
+      { "keyword": "office-management", "bereich": "buero" },
+      { "keyword": "sachbearbeitung", "bereich": "buero" }
     ]
   },
   "devjobs.at": {
     "enabled": true,
-    "queries": [ { "params": "jobLevel=junior-job-level" } ]
+    "queries": [ { "params": "jobLevel=junior-job-level", "bereich": "it" } ]
   },
   "linkedin": {
     "enabled": true,
     "queries": [
-      { "keyword": "junior software developer", "location": "Oberösterreich, Österreich" },
-      { "keyword": "junior softwareentwickler", "location": "Oberösterreich, Österreich" },
-      { "keyword": "2nd level support", "location": "Oberösterreich, Österreich" }
+      { "keyword": "junior software developer", "location": "Oberösterreich, Österreich", "bereich": "it" },
+      { "keyword": "junior softwareentwickler", "location": "Oberösterreich, Österreich", "bereich": "it" },
+      { "keyword": "2nd level support", "location": "Oberösterreich, Österreich", "bereich": "it" },
+      { "keyword": "Büro", "location": "Oberösterreich, Österreich", "bereich": "buero" },
+      { "keyword": "Administration", "location": "Oberösterreich, Österreich", "bereich": "buero" },
+      { "keyword": "Office Management", "location": "Oberösterreich, Österreich", "bereich": "buero" },
+      { "keyword": "Sachbearbeitung", "location": "Oberösterreich, Österreich", "bereich": "buero" }
     ]
   },
   "ams": {
     "enabled": false,
     "queries": [
-      { "keyword": "junior software developer", "location": "Linz", "vicinity": "40" },
-      { "keyword": "junior softwareentwickler", "location": "Linz", "vicinity": "40" },
-      { "keyword": "2nd level support", "location": "Linz", "vicinity": "40" }
+      { "keyword": "junior software developer", "location": "Linz", "vicinity": "40", "bereich": "it" },
+      { "keyword": "junior softwareentwickler", "location": "Linz", "vicinity": "40", "bereich": "it" },
+      { "keyword": "2nd level support", "location": "Linz", "vicinity": "40", "bereich": "it" },
+      { "keyword": "Büro", "location": "Linz", "vicinity": "40", "bereich": "buero" },
+      { "keyword": "Administration", "location": "Linz", "vicinity": "40", "bereich": "buero" },
+      { "keyword": "Office Management", "location": "Linz", "vicinity": "40", "bereich": "buero" },
+      { "keyword": "Sachbearbeitung", "location": "Linz", "vicinity": "40", "bereich": "buero" }
     ]
   },
   "jobs.at": {
     "enabled": true,
     "queries": [
-      { "keyword": "software-entwickler" },
-      { "keyword": "junior-developer" },
-      { "keyword": "softwareentwickler" },
-      { "keyword": "webentwickler" },
-      { "keyword": "java-entwickler" },
-      { "keyword": "2nd-level-support" }
+      { "keyword": "software-entwickler", "bereich": "it" },
+      { "keyword": "junior-developer", "bereich": "it" },
+      { "keyword": "softwareentwickler", "bereich": "it" },
+      { "keyword": "webentwickler", "bereich": "it" },
+      { "keyword": "java-entwickler", "bereich": "it" },
+      { "keyword": "2nd-level-support", "bereich": "it" },
+      { "keyword": "buero", "bereich": "buero" },
+      { "keyword": "administration", "bereich": "buero" },
+      { "keyword": "office-management", "bereich": "buero" },
+      { "keyword": "sachbearbeitung", "bereich": "buero" }
+    ]
+  },
+  "remoteok": {
+    "enabled": true,
+    "queries": [ { "tag": "dev" }, { "tag": "support" }, { "tag": "devops" }, { "tag": "database" } ]
+  },
+  "remotive": {
+    "enabled": true,
+    "queries": [ { "category": "software-development" } ]
+  },
+  "weworkremotely": {
+    "enabled": true,
+    "queries": [
+      { "category": "remote-programming-jobs" },
+      { "category": "remote-full-stack-programming-jobs" },
+      { "category": "remote-back-end-programming-jobs" },
+      { "category": "remote-front-end-programming-jobs" },
+      { "category": "remote-devops-sysadmin-jobs" }
+    ]
+  },
+  "jobicy": {
+    "enabled": true,
+    "queries": [
+      { "industry": "dev", "geo": "austria" },
+      { "industry": "supporting", "geo": "austria" },
+      { "industry": "data-science", "geo": "austria" },
+      { "industry": "admin", "geo": "austria" }
+    ]
+  },
+  "himalayas": {
+    "enabled": true,
+    "queries": [
+      { "keyword": "junior developer", "country": "AT" },
+      { "keyword": "software developer", "country": "AT" },
+      { "keyword": "web developer", "country": "AT" },
+      { "keyword": "it support", "country": "AT" },
+      { "keyword": "technical support", "country": "AT" },
+      { "keyword": "database", "country": "AT" }
+    ]
+  },
+  "arbeitnow": {
+    "enabled": true,
+    "queries": [ { "pages": "3" } ]
+  },
+  "linkedin-remote": {
+    "enabled": true,
+    "queries": [
+      { "keyword": "junior software developer", "location": "Austria" },
+      { "keyword": "software developer", "location": "Austria" },
+      { "keyword": "it support", "location": "Austria" },
+      { "keyword": "2nd level support", "location": "Austria" },
+      { "keyword": "database", "location": "Austria" }
     ]
   }
 }

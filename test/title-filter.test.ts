@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { checkTitle, isLehre } from '../lib/title-filter.ts';
+import { checkBranche, checkTitle, isLehre } from '../lib/title-filter.ts';
 
 test('checkTitle: "Senior Fullstack Developer" → excluded, term "senior"', () => {
   const v = checkTitle('Senior Fullstack Developer');
@@ -54,4 +54,25 @@ test('isLehre: "Lehrling IT-Systemtechnik" → true', () => {
 
 test('isLehre: "Junior Developer" → false', () => {
   assert.strictEqual(isLehre('Junior Developer'), false);
+});
+
+test('checkBranche: Elektrotechnik, Elektriker, Gebäude/MSR/Mechatronik → raus', () => {
+  for (const t of [
+    '(Junior) Projektleiter/in Elektrotechnik für Straßen- und Sportstättenbeleuchtung',
+    'Elektriker (m/w/d)',
+    'Elektroniker:in Betriebstechnik',
+    'Softwaretechniker:in MSR/Gebäudetechnik (m/w/d)',
+    'Haustechniker',
+    'Mechatroniker (m/w/d)',
+  ]) assert.equal(checkBranche(t).excluded, true, t);
+});
+
+test('checkBranche: IT-Techniker, SPS/Automatisierung und Büro im E-Bereich bleiben', () => {
+  for (const t of [
+    'IT-Techniker, m/w/d',
+    'Junior IT Systemtechniker',
+    'Data Center Technician - Austria - Linz - On-site',
+    'SPS Programmierer / Automatisierungstechniker (m/w/d)',
+    'Teamassistenz Fachbereich Elektrotechnik (FB ET) (m/w/d)',
+  ]) assert.equal(checkBranche(t).excluded, false, t);
 });

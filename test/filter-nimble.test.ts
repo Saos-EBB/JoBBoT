@@ -155,3 +155,44 @@ test('nimblePrefix: Präfix jedes Prompts, endet vor dem Kontext', () => {
   assert.ok(buildNimblePrompt('wanted_job', 'Titel: X', JOBS).startsWith(prefix));
   assert.ok(prefix.endsWith('Context:\n'));
 });
+
+const JOBS3 = { ...JOBS, bueroJobs: ['Büroassistenz'] };
+const remoteJob = (description = 'Fully remote, anywhere in Europe. You build APIs.') => ({ ...sample('Junior Backend Developer', description), remote: true });
+
+test('Prüfung je Job: IT, Remote, Büro haben je ein eigenes Schema, IT bleibt wie bisher', () => {
+  assert.equal(nimblePrefix(JOBS3, 'it'), nimblePrefix(JOBS3));
+  assert.ok(!nimblePrefix(JOBS3, 'it').includes('remote_ok'));
+  assert.ok(nimblePrefix(JOBS3, 'remote').includes('remote_ok'));
+  assert.ok(nimblePrefix(JOBS3, 'buero').includes('Büro-Wunschbereich: Büroassistenz'));
+  assert.ok(!nimblePrefix(JOBS3, 'buero').includes('Support-Rolle'));
+});
+
+test('Strategie Remote: remote_ok "nein" → brutal, "unsicher" → höchstens offstack, Kontext mit Ortssätzen', async () => {
+  const nein = askBy({ wanted_job: ['B'], erfahrung_ab_3j_erforderlich: ['B'], remote_ok: ['B'] });
+  const d = await createNimbleStrategy({ ask: nein.ask, jobs: JOBS3, rules: RULES }).decide(remoteJob('Hybrid: 2 days a week in our Berlin office. You build APIs.'), false);
+  assert.deepEqual([d.status, d.rejectedBy], ['filtered_out', 'Remote (JEV)']);
+  assert.deepEqual(nein.prompts.map(field), ['wanted_job', 'remote_ok']);
+  assert.ok(nein.prompts[1].includes('Hybrid: 2 days a week in our Berlin office.'));
+
+  const unsicher = askBy({ wanted_job: ['B'], erfahrung_ab_3j_erforderlich: ['B'], remote_ok: ['C'] });
+  assert.equal((await createNimbleStrategy({ ask: unsicher.ask, jobs: JOBS3, rules: RULES }).decide(remoteJob(), false)).status, 'uncertain');
+
+  const ja = askBy({ wanted_job: ['B'], erfahrung_ab_3j_erforderlich: ['B'], remote_ok: ['A'] });
+  assert.equal((await createNimbleStrategy({ ask: ja.ask, jobs: JOBS3, rules: RULES }).decide(remoteJob(), false)).status, 'matched');
+
+  // Rolle passt nicht → keine remote-Frage.
+  const keinJob = askBy({ wanted_job: ['C'], erfahrung_ab_3j_erforderlich: ['B'] });
+  const k = await createNimbleStrategy({ ask: keinJob.ask, jobs: JOBS3, rules: RULES }).decide(remoteJob(), false);
+  assert.equal(k.rejectedBy, 'IT-Rolle');
+  assert.deepEqual(keinJob.prompts.map(field), ['wanted_job']);
+});
+
+test('Strategie Büro: Büro-Liste, Absage heißt "Büro-Rolle"', async () => {
+  const buero = { ...sample('Junior Büroassistenz', 'Du organisierst das Office.'), bereich: 'buero' as const };
+  const ja = askBy({ wanted_job: ['A'] });
+  assert.equal((await createNimbleStrategy({ ask: ja.ask, jobs: JOBS3, rules: RULES }).decide(buero, false)).status, 'matched');
+  assert.ok(ja.prompts[0].includes('Büro-Wunschbereich'));
+  const nein = askBy({ wanted_job: ['B'] });
+  const d = await createNimbleStrategy({ ask: nein.ask, jobs: JOBS3, rules: RULES }).decide(buero, false);
+  assert.deepEqual([d.status, d.rejectedBy], ['filtered_out', 'Büro-Rolle']);
+});

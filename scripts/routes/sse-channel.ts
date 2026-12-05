@@ -17,7 +17,9 @@ export interface GridSquare {
   preview?: GridPreview;
 }
 export interface GridPreview { title: string; company: string; location?: string | null; salary?: string | null }
-export interface GridUnitEvent { section: string; sectionLabel: string; row: string; items: GridSquare[] }
+// live: die Zeile wächst Punkt für Punkt — ein weiteres Event mit derselben `row`
+// ersetzt sie (langsame Läufe wie der JEV-Filter), statt erst als volle Zeile zu kommen.
+export interface GridUnitEvent { section: string; sectionLabel: string; row: string; items: GridSquare[]; live?: boolean }
 
 export function createSseChannel<T>() {
   const clients = new Set<ServerResponse>();

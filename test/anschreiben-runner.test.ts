@@ -35,7 +35,8 @@ function job(overrides: Partial<{ title: string; company: string; email: string 
 function fakeFinder(finds: (job: Job) => Promise<string | null> = async () => null): EmailFinder & { closed: boolean } {
   const finder = {
     closed: false,
-    find: finds,
+    // Fake liefert nur die Adresse; Quelle wie aus firmenabc.
+    find: async (j: Job) => { const e = await finds(j); return e ? { email: e, quelle: 'firmenabc' as const } : null; },
     async close() { finder.closed = true; },
   };
   return finder;
@@ -208,4 +209,30 @@ test('onItemDone: Versuche und Dauer pro Brief', async (t) => {
 
   assert.deepEqual(items.map(i => [i.state, i.attempts]), [['done', 2], ['error', 3]]);
   assert.ok(items.every(i => i.durationMs >= 5));
+});
+
+test('Remote-Job: Finder bekommt das remote-Flag, Quelle wird gespeichert', async (t) => {
+  const dir = await tmpDir();
+  t.after(() => rmTmp(dir));
+  const storage = new JsonStore(dir);
+  const passt = { ...job({ company: 'Acme Remote' }), remote: true, description: 'Apply: jobs@acmeremote.io' };
+  const fremd = { ...job({ company: 'Beta' }), remote: true, description: 'Apply via recruiter@talents.io' };
+  await storage.save(passt);
+  await storage.save(fremd);
+  // Seit der Kette (lib/mail-kette.ts) entscheidet der Finder selbst, was bei Remote
+  // gilt (nur Beschreibung + Impressum, Test dort) — hier nur: er bekommt das remote-
+  // Flag mit, und die Quelle wird gespeichert.
+  const gesehen: boolean[] = [];
+  const finder: EmailFinder = {
+    find: async j => { gesehen.push(!!j.remote); return j.company === 'Acme Remote' ? { email: 'jobs@acmeremote.io', quelle: 'beschreibung' } : null; },
+    close: async () => {},
+  };
+
+  const result = await runAnschreiben({ jobs: [passt, fremd], storage, profile, emailFinder: finder, generate: async () => '/tmp/x.txt' });
+
+  assert.deepEqual(gesehen, [true, true]);
+  assert.equal(result.emailsFound, 1);
+  assert.equal((await storage.get(passt.id))?.email, 'jobs@acmeremote.io');
+  assert.equal((await storage.get(passt.id))?.mailQuelle, 'beschreibung');
+  assert.equal((await storage.get(fremd.id))?.email ?? null, null);
 });

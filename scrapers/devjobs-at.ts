@@ -1,6 +1,6 @@
 import { chromium, type Page } from 'playwright';
 import { normalizeDescription } from '../lib/normalize-description.ts';
-import { runDetailPhase } from '../lib/scrape-detail.ts';
+import { runDetailPhase, hinweisKanal, fehlerText } from '../lib/scrape-detail.ts';
 import type { ScrapedJob, ScrapeOptions, ScraperAdapter } from './interface.ts';
 import { usableQueries } from '../lib/query-schema.ts';
 import { finalizeResults } from '../lib/finalize-results.ts';
@@ -141,7 +141,7 @@ export const devJobsAtAdapter: ScraperAdapter = {
   querySchema: [
     { key: 'params', label: 'Filter (Query-String)', required: true, format: 'raw', placeholder: 'jobLevel=junior-job-level' },
   ],
-  async scrape({ queries, keep, onProgress, onUnitDone }: ScrapeOptions) {
+  async scrape({ queries, keep, onProgress, onUnitDone, onHinweis }: ScrapeOptions) {
     const baseJobs: ScrapedJob[] = [];
     for (const query of usableQueries(devJobsAtAdapter, queries)) {
       const qstring = query.params;
@@ -163,7 +163,7 @@ export const devJobsAtAdapter: ScraperAdapter = {
           baseJobs.push(...pageJobs);
           onUnitDone?.(pageJobs);
         } catch (err) {
-          console.warn(`[devjobs.at] Suchseite ${page} fehlgeschlagen, breche Pagination ab (behalte ${baseJobs.length} Treffer)`, err);
+          hinweisKanal('devjobs.at', onHinweis)(`Suchseite ${page} fehlgeschlagen, Pagination abgebrochen (${baseJobs.length} Treffer behalten): ${fehlerText(err)}`);
           break;
         }
       }
@@ -173,6 +173,7 @@ export const devJobsAtAdapter: ScraperAdapter = {
     // 2s-Pause zwischen Detail-Abrufen lebt im fetchDetail selbst.
     return runDetailPhase(candidates, {
       source: 'devjobs.at',
+      onHinweis,
       fetchDetail: async job => {
         await delay(2000);
         return parseDetailResult(await fetchRemixContext(job.url), job);

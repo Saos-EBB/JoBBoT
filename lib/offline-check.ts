@@ -1,4 +1,6 @@
-import { fetchPage } from './fetch-page.ts';
+import { fetchPage, sleep } from './fetch-page.ts';
+import type { Job } from '../scrapers/interface.ts';
+import type { Storage } from '../storage/json-store.ts';
 
 // Ergebnis EINER Prüfung, ob ein gespeichertes Inserat noch online steht.
 //
@@ -74,4 +76,59 @@ export async function checkOnline(
   // Aussage über das Inserat, sondern eine über die Verbindung.
   if (!res.ok) return 'unbekannt';
   return MARKER[job.source]?.(res, job.url) ?? 'unbekannt';
+}
+
+// ── Knopf "Online prüfen" im Ordner Offline ──────────────────────────────────
+// Prüft ALLE aktiven Jobs (new/triaged — dieselben, die auch der Scrape-Lauf
+// archivieren darf, siehe lib/scrape-runner.ts), nicht nur die im Lauf nicht
+// gefundenen. Nur 'offline' verschiebt in den Ordner, 'unbekannt' lässt den Job stehen.
+
+export interface OnlinePruefung { geprueft: number; total: number; offline: number; online: number; unbekannt: number }
+
+// LinkedIn und devjobs.at sperren bei vielen Requests (devjobs: 429 schon auf den
+// ersten), darum dort längere Pausen und nie zwei gleichzeitig.
+const PAUSE_MS: Record<string, number> = { 'linkedin': 3000, 'linkedin-remote': 3000, 'devjobs.at': 3000 };
+const PAUSE_STANDARD_MS = 1000;
+// Gleichzeitige Prüfungen (Kevin, 2026-11-15: 10 statt eine nach der anderen). Jede
+// gesperrte Quelle (PAUSE_MS) belegt genau einen davon, die übrigen teilen sich der Rest.
+export const ONLINE_WORKER = 10;
+
+export async function pruefeAlleOnline(o: {
+  storage: Pick<Storage, 'list' | 'update'>;
+  check?: (job: { source: string; url: string }) => Promise<OnlineVerdict>;
+  pause?: (source: string) => Promise<void>;
+  signal?: AbortSignal;
+  onProgress?: (stand: OnlinePruefung, job: Job) => void;
+  worker?: number;
+}): Promise<OnlinePruefung> {
+  const check = o.check ?? (job => checkOnline(job));
+  const pause = o.pause ?? (source => sleep(PAUSE_MS[source] ?? PAUSE_STANDARD_MS));
+  const jobs = [...await o.storage.list({ status: 'new' }), ...await o.storage.list({ status: 'triaged' })]
+    // Älteste zuerst: dort ist die Trefferquote am höchsten.
+    .sort((a, b) => a.scrapedAt.localeCompare(b.scrapedAt));
+  const stand: OnlinePruefung = { geprueft: 0, total: jobs.length, offline: 0, online: 0, unbekannt: 0 };
+  // Eine Reihe pro gesperrter Quelle, eine gemeinsame für den Rest.
+  const reihen = new Map<string, Job[]>();
+  for (const job of jobs) {
+    const k = job.source in PAUSE_MS ? job.source : '';
+    reihen.set(k, [...reihen.get(k) ?? [], job]);
+  }
+  const worker = o.worker ?? ONLINE_WORKER;
+  const gesperrt = [...reihen.keys()].filter(k => k !== '');
+  const arbeiter = async (reihe: Job[]) => {
+    for (let job = reihe.shift(); job && !o.signal?.aborted; job = reihe.shift()) {
+      o.onProgress?.(stand, job);
+      const urteil = await check(job);
+      stand.geprueft++;
+      stand[urteil]++;
+      if (urteil === 'offline') await o.storage.update(job.id, { status: 'offline' });
+      if (reihe.length && !o.signal?.aborted) await pause(job.source);
+    }
+  };
+  const rest = reihen.get('') ?? [];
+  await Promise.all([
+    ...gesperrt.map(k => arbeiter(reihen.get(k)!)),
+    ...Array.from({ length: Math.max(1, worker - gesperrt.length) }, () => arbeiter(rest)),
+  ]);
+  return stand;
 }

@@ -1,4 +1,4 @@
-import type { ChatRequest } from './types.ts';
+import type { ChatRequest, ToolChatMessage, ToolChatRequest, ToolChatResult } from './types.ts';
 
 // Client für OpenAI-kompatible Chat-APIs (POST {base}/v1/chat/completions). Spricht
 // llama.cpp (llama-server), taugt aber für jede API dieser Form (DeepSeek, vLLM, …) —
@@ -74,4 +74,49 @@ export async function openAiChat(host: string, req: ChatRequest, extraBody?: Rec
   if (req.stream) return readSseContent(res);
   const data = await res.json() as { choices?: { message?: { content?: string | null } }[] };
   return data?.choices?.[0]?.message?.content ?? '';
+}
+
+// Verlauf mit Tool-Runden ins OpenAI-Format: Aufrufe als tool_calls an der
+// Assistenten-Nachricht, Ergebnisse als role "tool" mit tool_call_id.
+function toWireMessage(m: ToolChatMessage): Record<string, unknown> {
+  if (m.role === 'tool') return { role: 'tool', tool_call_id: m.toolCallId, content: m.content };
+  if (m.toolCalls?.length) {
+    return {
+      role: m.role,
+      content: m.content,
+      tool_calls: m.toolCalls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.arguments } })),
+    };
+  }
+  return { role: m.role, content: m.content };
+}
+
+interface WireToolCall { id?: string; function?: { name?: string; arguments?: string } }
+
+// Ohne Streaming: ein Chat-Turn wartet auf die fertige Antwort (Text oder Aufrufe).
+export async function openAiChatTools(host: string, req: ToolChatRequest, extraBody: Record<string, unknown> = {}): Promise<ToolChatResult> {
+  const body: Record<string, unknown> = {
+    model: req.model,
+    messages: req.messages.map(toWireMessage),
+    tools: req.tools.map(t => ({ type: 'function', function: t })),
+    stream: false,
+    ...extraBody,
+  };
+  if (req.temperature !== undefined) body.temperature = req.temperature;
+  if (req.maxTokens !== undefined) body.max_tokens = req.maxTokens;
+  const res = await fetch(`${host}/v1/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: req.signal,
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`/v1/chat/completions ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`);
+  }
+  const data = await res.json() as { choices?: { message?: { content?: string | null; tool_calls?: WireToolCall[] } }[] };
+  const message = data?.choices?.[0]?.message;
+  const toolCalls = (message?.tool_calls ?? [])
+    .filter(c => c.function?.name)
+    .map((c, i) => ({ id: c.id ?? `call-${i}`, name: c.function!.name!, arguments: c.function!.arguments ?? '{}' }));
+  return { text: message?.content ?? '', toolCalls };
 }

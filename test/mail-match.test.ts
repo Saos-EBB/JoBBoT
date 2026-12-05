@@ -191,3 +191,11 @@ test('matchReplies: sentAt allein genügt, auch ohne Status "gesendet"', () => {
   const job = { ...offenerJob({ sentAt: '2026-07-01T00:00:00.000Z' }), status: 'triaged' as const };
   assert.equal(matchReplies([reply()], [job]).length, 1);
 });
+
+test('englische Bewerbung (sprache en): Antwort und Gesendet-Mail per englischem Betreff', () => {
+  const job = { ...gesendetJob({ email: 'jobs@acme.io' }), sprache: 'en' as const };
+  const antwort = reply({ from: 'noreply@greenhouse.io', subject: 'Re: Application for Junior Developer at Acme' });
+  assert.equal(matchReplies([antwort], [job]).length, 1);
+  const offen = { ...job, status: 'postausgang' as const, sentAt: null };
+  assert.equal(matchSent([sent({ to: ['someone@else.io'], subject: 'Application for Junior Developer at Acme', labels: [] })], [offen]).length, 1);
+});

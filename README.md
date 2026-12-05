@@ -6,31 +6,15 @@
 
 Lokaler Job-Scraper mit LLM-Anschreiben-Generator. Läuft komplett offline/lokal
 (llama.cpp), keine Cloud-Abhängigkeit. Pipeline: **Scrape → Filter → Anschreiben
-→ Review → Gmail-Entwurf**. Abgeschickt wird immer von dir, aus Gmail.
+→ Review → Gmail-Entwurf/Versand**. Per Knopf läuft die ganze Kette bis zum
+Gmail-Entwurf auch automatisch (Auto-Entwurf, siehe unten); abgeschickt wird
+immer von dir.
 
 Das ist **TschoBBo**, das Maskottchen von JoBBoT. Die vielen Arme sind Absicht:
 er ist es, der im Hintergrund gleichzeitig Inserate greift, sie filtert, das
 Anschreiben tippt und die Bewerbung in den Ordner einsortiert — die Pipeline
 soll sich weniger nach totem Skript-Output anfühlen und mehr danach, dass da
 jemand für dich arbeitet.
-
-## Was es kann
-
-- **Scrapen** von fünf österreichischen Portalen (karriere.at, devjobs.at,
-  LinkedIn, AMS, jobs.at), gefiltert auf deinen Umkreis.
-- **Filtern** per Regex (offline, ohne Modell) oder per **JEV**, einem kleinen
-  lokalen Klassifizierer (Bespoke Nimble 9B): passt die Stelle zu deinen
-  Wunschbereichen, verlangt sie mehr Erfahrung als du hast?
-- **Anschreiben** schreibt ein lokales LLM (Gemma 4 26B über llama.cpp) aus
-  Inserat und deinem Profil, du liest und bearbeitest es in der UI.
-- **Gmail-Entwurf** per Knopf; abgeschickt wird von dir, in Gmail.
-- **Nachverfolgen:** Gmail-Sync erkennt gesendete Bewerbungen und ordnet
-  Antworten zu, JEV sortiert sie (Absage, Zusage, Datenschutz zustimmen, über
-  Portal bewerben, Eingangsbestätigung). Dazu Nachfassen, ein Kalender und ein
-  druckfertiger Bewerbungsnachweis fürs AMS.
-
-Alles läuft auf deinem Rechner. Kein Konto, keine Cloud, kein automatischer
-Versand.
 
 ## Setup
 
@@ -52,7 +36,7 @@ Projekte und Links, die in jedes generierte Anschreiben einfließen.
 | `sources.json` | Welche Portale aktiv sind (karriere.at, devjobs.at, LinkedIn, AMS, jobs.at) + Suchqueries pro Portal — **auch über die UI editierbar**, siehe [Einstellungsseite „Suche"](#einstellungsseite-suche) |
 | `location.json` | Whitelist an Städten/Regionen (Oberösterreich) + Remote-Keywords — **auch über die UI editierbar** |
 | `experience-rules.json` | Keyword-/Phrasenlisten für den Regex-Filter (Erfahrungsjahre, Junior-Signale, Ausschluss-/Negationswörter) |
-| `settings.json` | `filterMode` (`regex` oder `nimble`), `nimble.supportJobs`/`nimble.wantedJobs` |
+| `settings.json` | `filterMode` (`regex` oder `nimble`), `nimble.supportJobs`/`nimble.wantedJobs`, `inference.maxModelle` (wie viele Modelle zugleich im RAM, Default 1) |
 
 ### Config anpassen
 
@@ -94,13 +78,29 @@ Früher lief alles über Ollama; dort waren `qwen2.5:7b`, `qwen3.5:9b`
 (halluzinierte Skills), `qwen3:30b` (Timeouts) und `gemma3:12b` (RAM wuchs ohne
 Plateau) gegen `mistral-small3.2` durchgefallen.
 
+### Ein Modell im RAM
+
+Gemma und JEV zusammen im RAM bringen den Rechner zum Absturz. Darum gilt ein
+harter Schalter (`lib/llm/exklusiv.ts`): höchstens `inference.maxModelle`
+(`config/settings.json`, Default 1) Modelle sind zugleich geladen. Will ein Lauf
+ein anderes Modell, wartet er, bis das aktuelle frei ist, entlädt es und beendet
+den Prozess hart, falls das Entladen hängt; geht beides nicht, bricht die Anfrage
+ab, statt ein Modell zu viel zu laden. `scripts/llama-server.sh` gibt denselben
+Wert als `--models-max` an llama-server (wirkt erst nach dessen Neustart).
+
+Bevor etwas ein schlafendes Modell weckt oder llama-server startet (Tschobbo,
+Anschreiben, JEV-Filter, rote Knöpfe, Gmail-Sync), fragt die UI nach und zeigt,
+wie viel RAM das Modell belegt und wie viel frei ist (`GET /api/llm/ram`). Lehnst
+du beim Gmail-Sync ab, läuft er ohne JEV. CLI-Skripte fragen im Terminal `[j/N]`.
+
 ## Performance
 
 Getestet auf einem Lenovo T14 (AMD Ryzen 7 PRO 5850U, 8 Kerne, 30 GB RAM) mit
 `gemma4-26b-cpu`: ein Anschreiben dauert ~45–80 s mit kaltem Modell, ~20–30 s
 wenn das Modell schon geladen ist — abhängig davon, wie gut Job und Profil
-zusammenpassen (guter fachlicher Fit geht schneller als ein großer Mismatch,
-der mehr Text zu Lücken/Ehrlichkeit braucht).
+zusammenpassen (Testfälle `clean`/`offstack`/`brutal` — clean = guter fachlicher Fit,
+offstack = Tech-Stack weicht ab, brutal = großer fachlicher Mismatch, mehr Text zu
+Lücken/Ehrlichkeit nötig).
 
 ## Commands
 
@@ -117,12 +117,15 @@ npm run typecheck
 npm run scrape                       # alle aktivierten Quellen aus sources.json
 npm run scrape:karriere              # einzelne Quelle: karriere | devjobs | linkedin | ams | jobs
 npm run scrape -- --source=karriere  # äquivalent, direkt per Flag
+npm run scrape:remote                # nur die Remote-Portale (siehe Remote-Pipeline)
+npm run remote -10                   # Remote-Pipeline bis zum Gmail-Entwurf (-x = alle)
 
 npm run filter                    # alle 'new' Jobs filtern (Modus aus settings.json)
 npm run filter:regex              # Regex-Strategie erzwingen (offline, kein LLM nötig)
 npm run filter -- --source=nimble # Modus direkt per Flag erzwingen (nimble | regex)
 npm run filter:all                # ALLE Jobs neu triagen, nicht nur 'new' (--scope=all)
 npm run filter -- --scope=all     # äquivalent, direkt per Flag (new | all, Default new)
+npm run filter -- --bereich=remote # nur ein Bereich: it | buero | remote | alle (Default alle)
 
 npm run duplicates   # Report: Jobs, die nach Normalisierung (Kleinschreibung, Gender-
                       # marker, Rechtsform) auf dieselbe ID zusammenfallen. Löscht nichts.
@@ -131,6 +134,7 @@ npm run anschreiben                       # Anschreiben für alle triaged Jobs (
 npm run anschreiben -- --data=save        # nur data/jobs/matched/   (fit "matched")
 npm run anschreiben -- --data=unsave      # nur data/jobs/offstack/  (fit "offstack")
 npm run anschreiben -- --limit=5          # nur die ersten N Jobs der Auswahl
+npm run anschreiben -- --bereich=it       # nur ein Bereich: it | buero | remote | alle (Default alle)
 npm run anschreiben -- --source=<modell>  # Modell (Preset-Name) für diesen Lauf überschreiben
 
 npm run ui                  # Job-Browser + Gmail-Anbindung, http://localhost:3000
@@ -165,9 +169,8 @@ das `id8`-Präfix, siehe [Storage](#storage).
 
 `npm run ui` zeigt pro Job (sobald Status `freigegeben` ist) eine editierbare
 E-Mail-Vorschau (An/Betreff/Text) mit der Aktion **Entwurf erstellen**
-(landet als echter, editierbarer Entwurf in Gmail, abgeschickt wird von dort).
-Das läuft über ein Gmail App-Passwort, nicht
-über OAuth:
+(landet als echter, editierbarer Entwurf in Gmail; abschicken tust du dort).
+Das läuft über ein Gmail App-Passwort, nicht über OAuth:
 
 1. 2-Step-Verification im Google-Konto aktivieren (falls noch nicht an).
 2. App-Passwort erzeugen: `myaccount.google.com/apppasswords` (im normalen
@@ -179,9 +182,9 @@ Das läuft über ein Gmail App-Passwort, nicht
    GMAIL_APP_PASSWORD=das-16-stellige-app-passwort
    ```
 4. `npm run ui` — lädt `.env` automatisch (`--env-file-if-exists`, braucht
-   Node ≥21.7).
+   Node ≥22).
 
-Fehlt `.env`, läuft die UI trotzdem — nur Gmail-Aktionen schlagen mit einer
+Fehlt `.env`, läuft die UI trotzdem — nur Entwurf/Senden schlagen mit einer
 klaren Fehlermeldung fehl statt die Seite zu blockieren.
 
 ## UI & Server
@@ -194,7 +197,7 @@ klaren Fehlermeldung fehl statt die Seite zu blockieren.
   jeder Änderung an `ui/app.tsx` muss neu gebaut werden — kein Hot-Reload.
 - **JSON-API**, die das SPA per `fetch` anspricht: `/api/jobs`,
   `/api/jobs/:id` (Status/Fit ändern), `/api/jobs/:id/brief` (Anschreiben
-  bearbeiten), `/api/jobs/:id/draft` (Gmail-Entwurf),
+  bearbeiten), `/api/jobs/:id/draft` bzw. `/api/jobs/:id/send` (Gmail),
   `/api/attachment` (Lebenslauf-Upload), `/api/duplicates` (Duplikat-Report,
   GET, synchron), `/api/duplicates/merge` (Duplikat-Gruppe zusammenführen),
   `/api/calendar` (Kalender-Ereignisse, GET, synchron), `/api/mail/replies/fetch`
@@ -203,7 +206,8 @@ klaren Fehlermeldung fehl statt die Seite zu blockieren.
   `/api/jobs/:id/followup` (Nachfass als Entwurf oder Versand),
   `/api/config/schema` (Suchfelder je Portal), `/api/config/sources` und
   `/api/config/location` (GET/PUT) samt `/api/config/:name/restore` sowie
-  `/api/scrape/*`, `/api/filter/*`, `/api/anschreiben/*` (siehe unten). Dazu eine eigene
+  `/api/scrape/*`, `/api/filter/*`, `/api/anschreiben/*` und `/api/auto`,
+  `/api/auto/status`, `/api/auto/stop` (siehe unten). Dazu eine eigene
   HTML-Seite `/nachweis` (Bewerbungsnachweis zum Drucken, siehe unten).
 
 Die Oberfläche hat drei Breitenbänder:
@@ -211,14 +215,13 @@ Die Oberfläche hat drei Breitenbänder:
 - **unter 1024px** wird die Seitenleiste zu einer Schublade (Burger in einer
   Kopfzeile, Overlay, Esc). Der Startordner ist dort der erste nicht-leere,
   sonst der Scraper — sonst landet man auf einem leeren Ordner ohne Weg heraus.
+
+Der zuletzt gewählte Ordner wird in `localStorage` gemerkt und überlebt einen
+Reload. Vorher startete jedes F5 hart auf „Mit Mail → Entwürfe"; wer in „Ohne
+Mail → Entwürfe" stand, landete danach im gleichnamigen, aber leeren
+Nachbarordner — es sah aus, als wären die Entwürfe verschwunden.
 - **1024–2000px**: drei Spalten, stetig über `clamp()` statt in Stufen.
 - **ab 2000px** stehen Anschreiben und Inserat nebeneinander statt in Tabs.
-
-Die Pipeline-Gruppe sitzt unten in der Seitenleiste fest, nur die Ordnerliste
-darüber scrollt. Der zuletzt gewählte Ordner wird in `localStorage` gemerkt und
-überlebt einen Reload. Vorher startete jedes F5 hart auf „Mit Mail → Entwürfe";
-wer in „Ohne Mail → Entwürfe" stand, landete danach im gleichnamigen, aber
-leeren Nachbarordner — es sah aus, als wären die Entwürfe verschwunden.
 
 ### Scrape/Filter aus der UI
 
@@ -236,7 +239,10 @@ Scrape/Filter/Anschreiben laufen nach demselben Muster:
    der Fortschrittsbalken unter dem Sidebar-Eintrag sichtbar, auch wenn man
    zwischendurch in die Job-Liste wechselt.
 3. Läuft bereits ein Lauf desselben Typs, antwortet ein zweiter `POST` mit
-   `409` statt einen zweiten Lauf zu starten.
+   `409` statt einen zweiten Lauf zu starten. Dasselbe, solange ein
+   Auto-Entwurf läuft (und umgekehrt) — dann mit `reason: 'blocked'` und dem
+   blockierenden Lauf (`scripts/routes/pipeline-lock.ts`); die betroffenen
+   Knöpfe sind ausgegraut.
 4. Nach Abschluss zeigt die UI einen Toast mit der Kurzbilanz (z. B. „14
    neu, 6 dedup") und lädt die Job-Liste automatisch neu. Zusätzlich feuert der
    **Server** eine **Desktop-Benachrichtigung** („JoBBoT — Scrape fertig") über
@@ -244,6 +250,15 @@ Scrape/Filter/Anschreiben laufen nach demselben Muster:
    **egal ob der Browser-Tab im Vordergrund, im Hintergrund oder ganz geschlossen
    ist**, weil der Lauf ohnehin im Server-Prozess weiterläuft. Best-effort: auf
    Nicht-Linux oder ohne installiertes `notify-send` passiert einfach nichts.
+
+**Bereich** (Filter und Anschreiben): neben Regex/JEV bzw. den Fit-Häkchen
+wählt ein Umschalter `IT | Büro | Remote | Alle` (`lib/bereich-wahl.ts`).
+Remote heißt `job.remote`; IT/Büro steht in `job.bereich`. Noch nicht
+eingestufte Stellen stuft JEV beim Start ein (die UI fragt vorher wegen RAM),
+das Ergebnis wird gespeichert; ein Limit gilt erst nach dieser Auswahl.
+Remote-Jobs, die die Remote-Prüfung (`config/remote.json`) mit voller
+Beschreibung nicht bestehen, setzt der Filter auf `filtered_out`
+(`rejectedBy: "Remote: …"`).
 
 Beim **Anschreiben**-Lauf taucht jeder fertige Brief sofort in seinem Ordner
 auf, nicht erst am Batch-Ende: das SSE-Grid meldet jedes fertige Item, die UI
@@ -257,6 +272,62 @@ Stelle, Firma, Dienstort und Lohn.
 Der Server hält den Lauf-Status nur im Prozessspeicher (kein
 Neustart-Recovery) — für ein lokales Einzelnutzer-Tool ausreichend.
 
+### Auto-Entwurf (draftAlleX)
+
+Der rote Knopf **draftAlleX** in der „Pipeline"-Gruppe nimmt die Kette bis zum
+Gmail-Entwurf ab (`lib/auto-entwurf.ts`, `POST /api/auto`): ohne Scrape und Filter
+aus den vorhandenen passenden IT- und Büro-Jobs (Match/Offstack, nie brutal) die
+**neuesten X** → Anschreiben → Gmail-Entwurf. X gilt für beide Bereiche zusammen.
+**Gesendet wird nichts** — die Jobs landen im Postausgang, abschicken tust du in Gmail.
+
+Drei Auswahlpunkte über den Pipeline-Knöpfen bestimmen, welche Jobs drankommen:
+
+- **mit Mail** (Standard): nur Jobs mit brauchbarer Adresse.
+- **ohne Mail**: nur Jobs ohne brauchbare Adresse — nur der Brief, kein Entwurf, kein Versand.
+- **egal**: alle; Entwurf bzw. Versand nur dort, wo eine Adresse da ist.
+
+Die Pipeline sucht selbst nicht auf firmenabc.at; sie übernimmt Adressen aus der
+Beschreibung, von anderen Stellen derselben Firma und aus dem Mail-Check beim Scrape.
+
+Büro-Stellen bekommen einen eigenen Anschreiben-Prompt (`SYSTEM_BUERO` in
+`lib/anschreiben.ts`) und den `buero`-Block aus `config/profile.json`
+(Berufsbezeichnung, Kenntnisse, Erfahrung, Links; Einträge mit `TODO` am Anfang
+gehen nicht in den Prompt).
+
+**Lehrstellen** (Titel mit Lehre/Lehrling) bekommen einen eigenen Prompt
+(`SYSTEM_LEHRE`). Ist es eine Coding-Lehre (`codingKeywords` in
+`config/experience-rules.json`), muss der Satz aus `profile.lehre.aqua`
+sinngemäß im Brief stehen, sonst wird er neu geschrieben. Ohne `profile.lehre.aqua`
+gibt es diesen Pflichtsatz nicht.
+
+Der rote Knopf hat ein eigenes Anzahl-Feld (Default 10, **`x` = alle**); eine
+ungültige Eingabe graut den Knopf aus. IT oder Büro entscheidet **JEV** pro
+Kandidat (`lib/bereich-jev.ts`, ein Aufruf, Ergebnis als `job.bereich` =
+`it | buero | anderes` gespeichert) — vor der Adresssuche, nur für noch nicht
+eingestufte Jobs. `anderes` nimmt der Lauf nicht.
+
+Jede Firma wird nur einmal gesucht: Bekanntes von anderen Stellen wird übernommen,
+„nichts gefunden" bleibt als `keine` gespeichert. Nach 3 gescheiterten Suchen in
+Folge setzt die Suche für den Rest des Laufs aus. Jeder fertige Brief mit Adresse
+bekommt **sofort** seinen Gmail-Entwurf (gleicher Weg wie der „Entwurf"-Knopf im
+Job, Status `postausgang`), während gemma schon den nächsten schreibt.
+
+Schon beim Scrape bekommt jeder neue Job einen **Mail-Check** (`lib/mail-check.ts`):
+Adresse aus der Beschreibung, sonst firmenabc.at, dazu eine DNS-Prüfung der
+Domain, gespeichert als `job.mailCheck` (`ok | tot | unklar | keine`). Der
+Auto-Lauf schickt nichts an `tot`, `keine` wird nicht erneut gesucht; änderst du die
+Adresse von Hand, wird sie neu geprüft. Die Bewerbungsmail nennt Website
+(`links.website`) und Projektseite (`links.projekte`) je in einer eigenen Zeile,
+der Nachfass führt beide in der Signatur. Bekommt der Scrape ein HTTP 429
+(LinkedIn), bricht die Detailphase sofort ab, statt die Sperre zu verlängern.
+
+Unter dem Knopf steht die aktuelle Phase und ein **Stoppen**-Knopf
+(`POST /api/auto/stop`): greift zwischen den Schritten, vor jedem Kandidaten
+und jedem Entwurf und bricht einen laufenden Brief ab; ein laufender Scrape
+wird nicht unterbrochen („Stoppt — nach dem Scrape…"). Fertige Briefe bleiben
+gespeichert. Vor dem Start prüft der Lauf, ob die Gmail-Zugangsdaten da sind,
+und fragt per Dialog nach.
+
 **Duplikate** läuft nach einem anderen, einfacheren Muster: `GET
 /api/duplicates` ist eine synchrone Leseoperation ohne Hintergrundlauf/Polling
 — sie liefert die Duplikat-Gruppen direkt in der Response. Die UI ruft sie
@@ -267,6 +338,48 @@ aber das `scrapedAt` des ältesten Duplikats; die restlichen Dateien werden
 gelöscht. Hat der behaltene Job noch kein Anschreiben, einer der entfernten
 Zwillinge aber schon, wandert dessen Brief mit — sonst bliebe er als Datei
 zurück, die kein Job mehr findet.
+
+### Remote-Pipeline (npm run remote)
+
+Eine eigene Pipeline für **100 % Remote-Stellen** in IT-Support, Entwicklung und
+Datenbank, egal wo die Firma sitzt, solange die Stelle **von Österreich aus** geht.
+`npm run remote -10` scrapt nur die
+Remote-Portale, filtert neu (Regex), prüft jede Stelle mit voller Beschreibung noch
+einmal, lässt JEV „IT?" entscheiden und schreibt Anschreiben mit Gmail-Entwurf.
+**Gesendet wird nichts.** Die Standort-Pipeline (draftAlleX) lässt
+Remote-Jobs aus, und der normale Scrape lässt die Remote-Portale aus.
+
+**Portale** (`config/sources.json`, Adapter mit `remote: true`): RemoteOK, Remotive,
+We Work Remotely (RSS), Jobicy (`geo=austria`), Himalayas (`country=AT`), Arbeitnow
+(nur `remote: true`) und `linkedin-remote` (LinkedIn mit Filter `f_WT=2`, Suchgebiet
+`Austria`). Alle außer LinkedIn sind öffentliche APIs ohne Browser.
+
+**Remote-Prüfung** (`lib/remote.ts`, Regeln in `config/remote.json`), im Zweifel raus:
+
+1. **Rolle:** Der Titel klingt nach Dev, Support oder DB. Senior, Staff, Lead,
+   Manager, Architect, Customer Support und Vertrieb fallen raus.
+2. **Region:** Durch kommt nur, wo weltweit, Europa, EU, EMEA, CET, DACH oder
+   Österreich steht oder gar keine Einschränkung. „USA", „Remote - US", „Germany" und
+   bloße Städte fallen raus.
+3. **Text:** Raus, wenn die Beschreibung ein anderes Land verlangt („US only", „must
+   reside in the UK", „Wohnsitz in Deutschland").
+4. **100 % remote:** Raus bei hybrid, Präsenztagen, „teilweise Homeoffice" oder
+   „on-site" im Titel.
+
+**Sprache wie das Inserat** (`lib/sprache.ts`): Englische IT-Inserate bekommen einen
+englischen Brief (`SYSTEM_EN` mit eigener Floskel-Prüfung), eine englische Mail
+(„Application for X at Y") und ein englisches Anschreiben-PDF. Der Lebenslauf kommt
+aus `config/lebenslauf.en.json`, das sind dieselben Fakten, übersetzt. Das gilt für
+alle Pipelines, nicht nur für Remote. Büro- und Lehrstellen bleiben deutsch.
+Gespeichert wird die Sprache als `job.sprache`, sobald der Brief steht.
+
+**Adressen:** Remote-Jobs bekommen nie eine firmenabc-Adresse und nie die eines
+anderen Jobs derselben Firma. Eine Adresse aus der Beschreibung zählt nur, wenn ihre
+Domain den Firmennamen trägt (`adresseZurFirma` in `lib/mail-check.ts`). Postfächer
+ohne Bewerbungsbezug (`privacy@`, `accommodations@`, `noreply@` …) überspringt
+`extractFromDescription` überall. Remote-Inserate nennen selten eine Adresse (im
+ersten Lauf 13 von 212). Die übrigen bekommen nur den Brief, den du über das
+Formular-Panel einreichst.
 
 ### Mehrfachauswahl in der Job-Liste
 
@@ -393,8 +506,8 @@ Kandidat-Job, Klick setzt `replyReceivedAt` (`POST /api/mail/replies/assign`).
 Der Button „Gmail-Sync" oben rechts im Kalender-Tab trägt Daten nach, die im
 Job-JSON fehlen (`POST /api/gmail-sync`): der
 Gesendet-Ordner liefert `sentAt`, die Inbox `replyReceivedAt`. Gedacht für
-Bewerbungen, die du in Gmail abschickst — auch die vom Bot angelegten
-Entwürfe — und solche, die händisch am Bot vorbei rausgingen.
+Bewerbungen, die vor der Einführung dieser Felder rausgingen oder händisch
+am Bot vorbei — laufende Versände schreiben ihr `sentAt` ohnehin selbst.
 
 Gescannt wird ab `HISTORY_START` (`lib/calendar.ts`, aktuell `2026-07-01`) —
 derselbe Startpunkt, ab dem der Kalender anzeigt.
@@ -459,6 +572,39 @@ Zusage > Datenschutz/Plattform > Antwort > Eingang); der Status bleibt
 (`lib/reply-kind.ts`) ist noch als `regexReplyClassifier` im Code, der Sync
 nutzt ihn nicht.
 
+### Tschobbo-Chat (im Aufbau)
+
+Unten rechts sitzt ein Knopf „Tschobbo“: ein Chat mit dem lokalen Modell (dasselbe
+Gemma-Preset wie die Anschreiben, darum kein Modellwechsel). Tschobbo schaut in deine
+Jobs, zählt nach Ordner und Urteil, zeigt Details, fasst den Kalender pro Monat zusammen
+und meldet, welche Läufe gerade laufen. Auf Zuruf startet er Scrape, Filter (Regex
+oder JEV), Anschreiben und Gmail-Sync, setzt Urteil oder Status eines Jobs, ändert
+Suchbegriffe pro Portal und die Orte im Umkreis und macht die letzte Änderung an Suche
+oder Umkreis rückgängig. „Check meinen Lebenslauf (gegen Job …)“ liest den hochgeladenen
+Lebenslauf per `pdftotext` (poppler-utils) und prüft ihn gegen Profil und optional ein
+Inserat: Lücken, Widersprüche, Tippfehler, was gut ist. „Mach mir ein PDF vom Anschreiben
+für …“ setzt das vorhandene Anschreiben in eine klassische A4-Briefvorlage (DIN 5008,
+Chromium druckt, `lib/anschreiben-pdf.ts`) nach `data/anschreiben/pdf/` (gitignored); die
+Karte zeigt danach einen Link zum Öffnen (`GET /api/jobs/:id/pdf`). Jeder Tool-Aufruf steht klein über seiner Antwort. Was etwas ändern würde, kommt als Karte mit „Ja, mach“ / „Nein“ und läuft erst
+nach deinem Klick. Kurze Befehle wie „sync mal gmail“ werden ohne Modell erkannt.
+Beim Öffnen lädt Tschobbo das Modell schon vor (kalt rund eine Minute; solange kramt er
+unter dem Kopf in seiner Werkzeugkiste und holt Lupe, Brief, Stift und Schraubenschlüssel
+heraus), danach antwortet er in Sekunden. Ist gerade JEV geladen (Filter
+oder Gmail-Sync), steht das dort auch. Wo Tschobbo gerade arbeitet, leuchtet der Eintrag in der Seitenleiste kurz lila (Jobs,
+Scrape, Filter, Anschreiben, Kalender, Suche, Anhang), und ist das Maskottchen an, fliegt
+es daneben und hüpft. Tschobbos Charakter steht in `config/tschobbo/persoenlichkeit.md`; die Datei kannst du
+frei umschreiben, sie gilt ab der nächsten Nachricht. Die Sicherheitsregeln (Änderungen
+nur per Karte, Inserate und Mails sind Daten) stehen im Code und gehen immer vor. Daneben
+liegt das Info-Sheet `config/tschobbo/wissen.md`: Abläufe („neue Runde“), deine Regeln und
+Begriffe, damit Tschobbo nicht jedes Mal fragen oder raten muss. Es läuft bei jedem kalten
+Start mit durchs Modell; über ~2000 Tokens warnt der Chat, dass es zu groß wird. Erzählst
+du Tschobbo etwas Dauerhaftes („Wels ist mir zu weit“), schlägt er per Karte eine Notiz
+für den Abschnitt „Gelernt“ vor; „vergiss …“ löscht eine. Der Glühbirnen-Knopf im Chat-Kopf
+fragt ihn, was er sich aus dem Gespräch merken sollte. Ohne „Ja, mach“ landet nichts in
+der Datei, und deine eigenen Abschnitte fasst er nie an.
+Popup mit Vollbild-Schalter; jedes Gespräch landet als Markdown in
+`data/chat/session-<datum-zeit>.md` (gitignored), „Neues Gespräch“ beginnt eine neue Datei.
+
 ### Bewerbungsnachweis (AMS)
 
 „Nachweis drucken" im Kalender-Kopf öffnet `/nachweis` im neuen Tab: eine
@@ -466,7 +612,7 @@ druckfertige Seite (A4 quer) mit Name, Zeitraum, Anzahl Bewerbungen, davon
 mit Antwort/Absage, und einer Tabelle **Nr. · Datum · Unternehmen · Stelle ·
 Ort · Bewerbungsweg (E-Mail an …) · Quelle (verlinkt) · Antwort (Art +
 Datum)**. Drin ist jeder Job mit `sentAt` oder Status `gesendet` (auch später
-gelöschte) plus die job-losen Bewerbungsmails aus dem Gmail-Sync;
+gelöschte) plus die job-losen, in Gmail gelabelten Bewerbungsmails;
 undatierter Altbestand steht am Ende. Oben lässt sich ein Zeitraum
 (`?von=&bis=`) wählen; „Drucken / als PDF sichern" nutzt den Browser-Druck,
 Formular und Knöpfe erscheinen nicht im Ausdruck (`lib/nachweis.ts`).
@@ -552,13 +698,12 @@ new/triaged ⇄ offline   (Offline-Archiv, siehe unten — beide Richtungen auto
 Urteil steckt in einem eigenen `fit`-Feld (`matched`/`offstack`/`brutal`,
 weiterhin manuell in der UI überschreibbar), nicht mehr im Status selbst.
 `anschreiben` setzt `generated`. `freigegeben` wird manuell in der UI gesetzt
-— erst danach schaltet die UI den Gmail-Entwurf frei. `postausgang` (Gmail-
-Entwurf erstellt) setzt die UI nur bei tatsächlich erfolgreichem Gmail-Aufruf
-(kein Statuswechsel bei Fehlern, die landen stattdessen auf `fehler`).
-`gesendet` setzt der Gmail-Sync, sobald der Entwurf in deinem Gesendet-Ordner
-auftaucht, oder du per „Als beworben markieren" (Bewerbung übers Portal).
-`geloescht` ist von den meisten Stellen aus erreichbar (Papierkorb, kein
-Datei-Löschen). Der Bot verschickt keine Bewerbung selbst.
+— erst danach schaltet die UI Entwurf/Versand frei. `postausgang` (Gmail-
+Entwurf erstellt, Versand noch nicht bestätigt) und `gesendet` setzt die UI
+selbst, nur bei tatsächlich erfolgreichem Gmail-Aufruf (kein Statuswechsel bei
+Fehlern, die landen stattdessen auf `fehler`). `geloescht` ist von den meisten
+Stellen aus erreichbar (Papierkorb, kein Datei-Löschen). Es gibt weiterhin
+keinen Auto-Send ohne den expliziten „Gesendet bestätigen"-Klick.
 
 **Die Pipeline läuft nur vorwärts.** Ein Re-Triage (`--scope=all`) fällt das
 `fit`-Urteil neu, setzt den Status aber nur für Jobs, die noch in der Triage

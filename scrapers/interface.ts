@@ -26,7 +26,16 @@ export interface ScrapedJob {
   description: string;
   postedAt?: string | null;
   salary?: string | null;
+  // Von einem Remote-Portal (ScraperAdapter.remote) geliefert. Solche Jobs laufen nicht
+  // durch das Standort-Gate (Linz-Umkreis), sondern durch lib/remote.ts, und nur sie
+  // nimmt die Remote-Pipeline (bereich 'remote' im Auto-Lauf).
+  remote?: boolean;
 }
+
+export type Bereich = 'it' | 'buero' | 'anderes';
+export type Sprache = 'de' | 'en';
+
+export type MailQuelle = 'beschreibung' | 'firma' | 'firmenabc' | 'herold' | 'impressum' | 'hand';
 
 export interface Job extends ScrapedJob {
   id: string;
@@ -35,6 +44,22 @@ export interface Job extends ScrapedJob {
   scrapedAt: string;
   updatedAt: string;
   email?: string | null;
+  // Ergebnis des Mail-Checks nach dem Scrape (lib/mail-check.ts): ok | tot | unklar |
+  // keine. Fehlt = nie geprüft.
+  mailCheck?: 'ok' | 'tot' | 'unklar' | 'keine';
+  // Woher job.email stammt (lib/mail-kette.ts): beschreibung | firma (anderer Job derselben
+  // Firma) | firmenabc | herold | impressum | hand. Fehlt = vor 2026-11-14 gefunden, unbekannt.
+  mailQuelle?: MailQuelle;
+  // Berufsfeld, von JEV bestimmt (lib/bereich-jev.ts), sobald ein Auto-Lauf den Job als
+  // Kandidaten anschaut. Wählt Knopf (IT- oder Büro-Pipeline) und Anschreiben-Prompt.
+  // Fehlt = noch nicht eingestuft.
+  bereich?: Bereich;
+  // Welche feste Lebenslauf-Fassung mitgeht (lib/cv-fassung.ts waehleFassung); fehlt
+  // das Feld, wählt der Versand per Regex.
+  cvFassung?: 'support' | 'fullstack' | 'web' | 'backend' | 'db' | 'buero';
+  // Sprache des Inserats (lib/sprache.ts), beim ersten Anschreiben bestimmt: wählt
+  // Prompt, Mail-Text, PDF-Vorlage und Lebenslauf-Fassung. Fehlt = Deutsch.
+  sprache?: Sprache;
   // Nur der Status "fehler" verweist hierauf. Noch niemand schreibt dieses Feld — der
   // Runner-Umbau in run-anschreiben.ts/den Mail-Handlern ist ein separater Auftrag
   // (siehe findings/HANDOFF-gmail-versand.md). Bis dahin ist es ehrlich immer leer.
@@ -55,11 +80,16 @@ export interface Job extends ScrapedJob {
   // Gmail-Entwurf ist "erledigt für jetzt", sonst schlüge derselbe Job beim nächsten
   // Blick wieder auf und bekäme einen zweiten Entwurf.
   followUps?: { at: string; via: 'draft' | 'sent' }[];
+  // Beim Nachfass als offline erkannt (ISO): kein weiterer Nachfass, Status bleibt.
+  inseratOffline?: string;
   // Zeitpunkt des Übergangs zu status "gesendet", gesetzt an der Sendestelle selbst
   // statt aus updatedAt abgeleitet — updatedAt wird bei jedem storage.update() neu
   // gesetzt (z.B. wenn später replyReceivedAt eintrifft) und wäre danach kein
   // verlässliches Sende-Datum mehr. Altbestand ohne sentAt bleibt bewusst undatiert.
   sentAt?: string | null;
+  // Bewerbung übers Online-Formular des Arbeitgebers statt per Mail — gesetzt vom
+  // Formular-Panel (POST /api/formular/:id/abgeschickt), damit der Nachweis "wie" stimmt.
+  sentVia?: 'formular';
 }
 
 // Wie eine Suchanfrage in config/sources.json aussieht. Bleibt bewusst ein loser
@@ -98,6 +128,10 @@ export interface ScrapeOptions {
   // (siehe lib/grid-batch.ts). Titel/Firma/Ort sind zu diesem Zeitpunkt schon
   // bekannt (aus dem Such-Parse), unabhängig vom späteren Detail-Fetch.
   onUnitDone?: (items: ScrapedJob[]) => void;
+  // Kurze Meldung über einen Teilausfall (Drosselung, fehlgeschlagene Seiten), EINE
+  // pro Ursache und Lauf statt einer Warnung samt Stack pro Seite. Der Runner sammelt
+  // sie in SourceOutcome.hinweise; ohne Callback gehen sie an console.warn.
+  onHinweis?: (text: string) => void;
 }
 
 export interface ScraperAdapter {
@@ -107,5 +141,7 @@ export interface ScraperAdapter {
   // Adapter ohne Schema gar nicht erst compiliert — die Einstellungsseite baut ihr
   // Formular daraus, und lib/query-schema.ts prüft die Datei dagegen.
   querySchema: QueryField[];
+  // Remote-Portal: der normale Scrape lässt es weg, die Remote-Pipeline nimmt nur diese.
+  remote?: boolean;
   scrape(options: ScrapeOptions): Promise<ScrapedJob[]>;
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { openAiChat, buildOpenAiBody } from '../lib/llm/openai-compat.ts';
+import { openAiChat, buildOpenAiBody, openAiChatTools } from '../lib/llm/openai-compat.ts';
 import { llamacppProvider, checkLlamaServer, ensureLlamaServer } from '../lib/llm/llamacpp.ts';
 
 // Ein Server, der den Request festhält und mit `respond` antwortet.
@@ -169,4 +169,43 @@ test('llamacpp-Provider: unload → POST /models/unload mit Modellname', async (
   await llamacppProvider.unload!('gemma4-26b', mock.url);
   assert.equal(mock.path(), '/models/unload');
   assert.deepEqual(mock.body(), { model: 'gemma4-26b' });
+});
+
+const json = (res: ServerResponse, data: unknown) => {
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(data));
+};
+const tool = { name: 'list_jobs', description: 'Listet Jobs', parameters: { type: 'object', properties: {} } };
+
+test('openAiChatTools: Tools und Tool-Verlauf im OpenAI-Format, tool_calls zurück', async (t) => {
+  const mock = await mockServer((_, __, res) => json(res, { choices: [{ message: { content: null, tool_calls: [{ id: 'c2', type: 'function', function: { name: 'list_jobs', arguments: '{"fit":"matched"}' } }] } }] }));
+  t.after(mock.close);
+  const r = await openAiChatTools(mock.url, {
+    model: 'm',
+    tools: [tool],
+    messages: [
+      { role: 'user', content: 'wie viele?' },
+      { role: 'assistant', content: '', toolCalls: [{ id: 'c1', name: 'count_jobs', arguments: '{}' }] },
+      { role: 'tool', toolCallId: 'c1', content: '{"n":3}' },
+    ],
+  });
+  assert.deepEqual(r, { text: '', toolCalls: [{ id: 'c2', name: 'list_jobs', arguments: '{"fit":"matched"}' }] });
+  const body = mock.body();
+  assert.deepEqual(body.tools, [{ type: 'function', function: tool }]);
+  assert.deepEqual(body.messages[1].tool_calls, [{ id: 'c1', type: 'function', function: { name: 'count_jobs', arguments: '{}' } }]);
+  assert.deepEqual(body.messages[2], { role: 'tool', tool_call_id: 'c1', content: '{"n":3}' });
+  assert.equal(body.stream, false);
+});
+
+test('openAiChatTools: reine Textantwort → keine Aufrufe', async (t) => {
+  const mock = await mockServer((_, __, res) => json(res, { choices: [{ message: { content: 'Hallo!' } }] }));
+  t.after(mock.close);
+  assert.deepEqual(await openAiChatTools(mock.url, { model: 'm', tools: [tool], messages: [{ role: 'user', content: 'hi' }] }), { text: 'Hallo!', toolCalls: [] });
+});
+
+test('llamacppProvider.chatTools: think:false → enable_thinking false', async (t) => {
+  const mock = await mockServer((_, __, res) => json(res, { choices: [{ message: { content: 'ok' } }] }));
+  t.after(mock.close);
+  await llamacppProvider.chatTools!({ host: mock.url, model: 'm', think: false, tools: [tool], messages: [{ role: 'user', content: 'x' }] });
+  assert.deepEqual(mock.body().chat_template_kwargs, { enable_thinking: false });
 });

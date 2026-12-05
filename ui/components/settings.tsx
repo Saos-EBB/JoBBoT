@@ -6,7 +6,7 @@ import { COUNTRY_ONLY } from '../../lib/location-terms.ts';
 // und die die Adapter beim Scrapen benutzen. lib/query-schema.ts importiert nur Typen,
 // darf also ins Bundle — so gibt es die Regeln genau einmal, statt einmal hier
 // nachgebaut und einmal dort.
-import { checkQuery, describeProblem } from '../../lib/query-schema.ts';
+import { checkQuery, describeProblem, BEREICH_KEY } from '../../lib/query-schema.ts';
 
 // Spiegelt lib/sources.ts bzw. lib/location.ts — kein gemeinsames Modul, weil beide
 // readFileSync benutzen und nicht ins Browser-Bundle dürfen (siehe lib/location-terms.ts).
@@ -75,6 +75,21 @@ export function ChipListe({ werte, hint, onChange, warnung }: {
   );
 }
 
+// Bereichs-Etikett der Suchbegriffe (Scrape-Auswahl IT/Büro, lib/scrape-setup.ts).
+// 'beide' = kein Etikett. Nur bei Portalen, deren Begriffe schon Etiketten tragen —
+// die Remote-Portale haben keine, dort wäre die Auswahl wirkungslos.
+const BEREICH_GRUPPEN = [
+  { wert: 'it', label: 'IT' },
+  { wert: 'buero', label: 'Büro' },
+  { wert: 'beide', label: 'Beide' },
+] as const;
+type BereichGruppe = typeof BEREICH_GRUPPEN[number]['wert'];
+const gruppeVon = (q: Record<string, string>): BereichGruppe => (q[BEREICH_KEY] === 'it' || q[BEREICH_KEY] === 'buero' ? q[BEREICH_KEY] : 'beide');
+function mitGruppe(q: Record<string, string>, g: BereichGruppe): Record<string, string> {
+  const { [BEREICH_KEY]: _, ...rest } = q;
+  return g === 'beide' ? rest : { ...rest, [BEREICH_KEY]: g };
+}
+
 // Ein Portalblock. Die Form folgt der Feldzahl, nicht dem Portalnamen: ein Feld wird zur
 // Chip-Wolke, mehrere werden zu beschrifteten Zeilen. Welche Form es ist, sagt das
 // querySchema des Adapters — ein künftiges Portal ordnet sich damit von selbst ein.
@@ -86,6 +101,8 @@ export function PortalBlock({ name, cfg, felder, onChange }: {
 }) {
   const einfeldrig = felder.length === 1;
   const feld = felder[0];
+  const mitBereich = cfg.queries.some(q => BEREICH_KEY in q);
+  const spalten = `repeat(${felder.length}, 1fr)${mitBereich ? ' 90px' : ''} auto`;
 
   return (
     <div className={'cfg__portal' + (cfg.enabled ? '' : ' cfg__portal--aus')}>
@@ -99,7 +116,24 @@ export function PortalBlock({ name, cfg, felder, onChange }: {
         </label>
       </div>
 
-      {einfeldrig ? (
+      {einfeldrig && mitBereich ? (
+        // Eine Chip-Wolke pro Bereich; "Beide" nur, wenn es unetikettierte Begriffe gibt.
+        BEREICH_GRUPPEN.filter(g => g.wert !== 'beide' || cfg.queries.some(q => gruppeVon(q) === 'beide')).map(g => (
+          <div key={g.wert} className="cfg__gruppe">
+            <span className="cfg__gruppe-name">{g.label}</span>
+            <ChipListe
+              werte={cfg.queries.filter(q => gruppeVon(q) === g.wert).map(q => q[feld.key] ?? '').filter(Boolean)}
+              hint={`+ ${feld.label}`}
+              onChange={next => onChange({
+                ...cfg,
+                queries: BEREICH_GRUPPEN.flatMap(x => (x.wert === g.wert
+                  ? next.map(v => mitGruppe({ [feld.key]: v }, g.wert))
+                  : cfg.queries.filter(q => gruppeVon(q) === x.wert))),
+              })}
+            />
+          </div>
+        ))
+      ) : einfeldrig ? (
         <ChipListe
           werte={cfg.queries.map(q => q[feld.key] ?? '').filter(Boolean)}
           hint={`+ ${feld.label}`}
@@ -107,12 +141,13 @@ export function PortalBlock({ name, cfg, felder, onChange }: {
         />
       ) : (
         <div className="cfg__zeilen">
-          <div className="cfg__zeile cfg__zeile--kopf" style={{ gridTemplateColumns: `repeat(${felder.length}, 1fr) auto` }}>
+          <div className="cfg__zeile cfg__zeile--kopf" style={{ gridTemplateColumns: spalten }}>
             {felder.map(f => <span key={f.key}>{f.label}{f.required && ' *'}</span>)}
+            {mitBereich && <span>Bereich</span>}
             <span />
           </div>
           {cfg.queries.map((q, i) => (
-            <div key={i} className="cfg__zeile" style={{ gridTemplateColumns: `repeat(${felder.length}, 1fr) auto` }}>
+            <div key={i} className="cfg__zeile" style={{ gridTemplateColumns: spalten }}>
               {felder.map(f => (
                 <input
                   key={f.key}
@@ -125,6 +160,19 @@ export function PortalBlock({ name, cfg, felder, onChange }: {
                   })}
                 />
               ))}
+              {mitBereich && (
+                <select
+                  className="cfg__feld"
+                  aria-label={`Bereich von Anfrage ${i + 1}`}
+                  value={gruppeVon(q)}
+                  onChange={e => onChange({
+                    ...cfg,
+                    queries: cfg.queries.map((x, xi) => (xi === i ? mitGruppe(x, e.target.value as BereichGruppe) : x)),
+                  })}
+                >
+                  {BEREICH_GRUPPEN.map(g => <option key={g.wert} value={g.wert}>{g.label}</option>)}
+                </select>
+              )}
               <button className="cfg__chip-x" aria-label={`Anfrage ${i + 1} entfernen`}
                 onClick={() => onChange({ ...cfg, queries: cfg.queries.filter((_, xi) => xi !== i) })}>×</button>
             </div>

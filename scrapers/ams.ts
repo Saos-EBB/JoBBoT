@@ -1,4 +1,5 @@
 import { chromium, type Page } from 'playwright';
+import { hinweisKanal, fehlerText } from '../lib/scrape-detail.ts';
 import type { ScrapedJob, ScrapeOptions, ScraperAdapter } from './interface.ts';
 import { usableQueries } from '../lib/query-schema.ts';
 import { normalizeDescription } from '../lib/normalize-description.ts';
@@ -77,7 +78,7 @@ export const amsAdapter: ScraperAdapter = {
     // dieselben zwei Bedeutungen, die Ticket "Ort bedeutet zweierlei" getrennt hat.
     { key: 'vicinity', label: 'Radius (km)', required: false, format: 'number', placeholder: '40' },
   ],
-  async scrape({ queries, keep, onProgress, onUnitDone }: ScrapeOptions) {
+  async scrape({ queries, keep, onProgress, onUnitDone, onHinweis }: ScrapeOptions) {
     const found: ScrapedJob[] = [];
     const browser = await chromium.launch({ headless: true });
     try {
@@ -91,7 +92,7 @@ export const amsAdapter: ScraperAdapter = {
           if (locationId) {
             locationParam = `&location=${encodeURIComponent(query.location)}&locationId=${locationId}&vicinity=${query.vicinity ?? '20'}`;
           } else {
-            console.warn(`[ams] Ort "${query.location}" nicht gefunden, Filter ignoriert`);
+            hinweisKanal('ams', onHinweis)(`Ort "${query.location}" nicht gefunden, Filter ignoriert`);
           }
         }
 
@@ -110,7 +111,7 @@ export const amsAdapter: ScraperAdapter = {
             onUnitDone?.(pageJobs);
           }
         } catch (err) {
-          console.warn(`[ams] search fehlgeschlagen: ${keyword}`, err);
+          hinweisKanal('ams', onHinweis)(`Suche fehlgeschlagen: ${keyword} (${fehlerText(err)})`);
         }
       }
     } finally {

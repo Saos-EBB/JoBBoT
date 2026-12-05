@@ -1,0 +1,5 @@
+{
+  "_hinweis": "Nachfass als Newsletter (lib/neuigkeiten.ts): jeder Nachfass zeigt nur Einträge, deren datum NACH dem letzten Kontakt mit der Firma liegt. Neues oben anhängen, Datum = wann es fertig/live war. repos: deren Commits seit dem letzten Kontakt werden gezählt (git rev-list --all).",
+  "eintraege": [],
+  "repos": []
+}

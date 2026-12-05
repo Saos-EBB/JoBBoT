@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
+import { ramFrage } from './ram-frage.ts';
 import { useGridStream, type LoadGridSection } from '../components/grid.tsx';
 import type { AnschreibenRunStatus } from './run-status-poll.ts';
 import type { Fit } from '../../scrapers/interface.ts';
 import type { FolderId } from '../../lib/folders.ts';
 import { konfliktMeldung } from './run-conflict.ts';
+import type { BereichWahl } from '../bereich.ts';
 
 // status/wake kommen aus useRunStatusPoll (gemeinsamer Poll-Tick für alle drei Läufe).
 // setHighlightFolders ist der Kern-State aus app.tsx, hier nur geschrieben (per Setter
@@ -27,6 +29,7 @@ export function useAnschreibenRun(
   // getriagten Jobs außer brutal.
   const [anschreibenFits, setAnschreibenFits] = useState<Set<Fit>>(new Set(['matched', 'offstack']));
   const [anschreibenLimit, setAnschreibenLimit] = useState('');
+  const [anschreibenBereich, setAnschreibenBereich] = useState<BereichWahl>('alle');
   const [anschreibenSections, setAnschreibenSections] = useState<LoadGridSection[]>([]);
   const [anschreibenStarting, setAnschreibenStarting] = useState(false);
   // Verhindert Toast/Refetch-Spam: der Server hält 'done' so lange, bis der nächste
@@ -68,17 +71,20 @@ export function useAnschreibenRun(
   // Ein Aufruf für beides: die Mehrfachauswahl in der Liste UND den einzelnen
   // "Neu generieren"-Button im Detail — beide wollen dieselbe Aktion für eine Menge
   // von Job-IDs, nur unterschiedlich groß.
-  async function runAnschreibenNow(jobIds: string[]) {
+  // auswahl (nur aus der Anschreiben-Ansicht): der Server nimmt aus jobIds nur die des
+  // Bereichs, höchstens limit; einstufungOffen > 0 heißt, JEV muss erst einstufen.
+  async function runAnschreibenNow(jobIds: string[], auswahl?: { bereich: BereichWahl; limit?: number; einstufungOffen: number }) {
     if (jobIds.length === 0) return;
+    if (!(await ramFrage(auswahl?.einstufungOffen ? ['filter', 'writer'] : ['writer'], 'Das Anschreiben'))) return;
     setAnschreibenStarting(true);
     setAnschreibenSections([]);
     try {
       const res = await fetch('/api/anschreiben', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobIds }),
+        body: JSON.stringify(auswahl ? { jobIds, bereich: auswahl.bereich, limit: auswahl.limit } : { jobIds }),
       });
-      if (res.status === 409) say(konfliktMeldung('anschreiben'), 'err');
+      if (res.status === 409) say(await konfliktMeldung(res, 'anschreiben'), 'err');
       else onStarted();
       wake();
     } finally {
@@ -96,7 +102,7 @@ export function useAnschreibenRun(
   }
 
   return {
-    anschreibenFits, setAnschreibenFits, anschreibenLimit, setAnschreibenLimit,
+    anschreibenFits, setAnschreibenFits, anschreibenLimit, setAnschreibenLimit, anschreibenBereich, setAnschreibenBereich,
     anschreibenStarting, anschreibenSections, setAnschreibenSections,
     runAnschreibenNow, stopAnschreibenNow,
   };

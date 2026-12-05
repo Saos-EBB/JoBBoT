@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runDetailPhase } from '../lib/scrape-detail.ts';
+import { runDetailPhase, RateLimitedError } from '../lib/scrape-detail.ts';
 import type { ScrapedJob } from '../scrapers/interface.ts';
 
 const cand = (n: number): ScrapedJob => ({
@@ -76,4 +76,35 @@ test('runDetailPhase: leere Kandidatenliste → [], kein onUnitDone', async () =
   });
   assert.deepEqual(results, []);
   assert.equal(called, 0);
+});
+
+test('runDetailPhase: RateLimitedError → keine weiteren Detail-Fetches, Rest bleibt Basis-Job', async () => {
+  const fetched: string[] = [];
+  const results = await runDetailPhase([cand(1), cand(2), cand(3), cand(4)], {
+    source: 'test',
+    fetchDetail: async job => {
+      fetched.push(job.url);
+      if (job.url.endsWith('/2')) throw new RateLimitedError('test 429');
+      return { ...job, description: 'ok' };
+    },
+  });
+  assert.deepEqual(fetched, ['https://x/1', 'https://x/2'], 'nach dem 429 kein Request mehr');
+  assert.deepEqual(results.map(r => r.description), ['ok', '', '', '']);
+});
+
+test('runDetailPhase: Ausfälle als EINE Zusammenfassung pro Ursache über onHinweis', async () => {
+  const hinweise: string[] = [];
+  await runDetailPhase([cand(1), cand(2), cand(3), cand(4)], {
+    source: 'test',
+    onHinweis: h => hinweise.push(h),
+    fetchDetail: async job => {
+      if (job.url.endsWith('/1') || job.url.endsWith('/2')) throw new Error('kaputt');
+      if (job.url.endsWith('/3')) throw new RateLimitedError('test 429');
+      return job;
+    },
+  });
+  assert.deepEqual(hinweise, [
+    'Details gedrosselt (429): 2/4 ohne Beschreibung',
+    '2/4 Details fehlgeschlagen (z. B. kaputt)',
+  ]);
 });

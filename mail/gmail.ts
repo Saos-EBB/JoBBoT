@@ -2,12 +2,16 @@ import { readFile, appendFile } from 'node:fs/promises';
 import { ImapFlow, type MessageStructureObject } from 'imapflow';
 import nodemailer from 'nodemailer';
 import MailComposer from 'nodemailer/lib/mail-composer/index.js';
-import type { Job } from '../scrapers/interface.ts';
+import type { Job, Sprache } from '../scrapers/interface.ts';
+import { bewerbungsBetreff, TEXTE, texteFuer, type Texte } from '../lib/sprache.ts';
 import type { ProfileData } from '../lib/profile.ts';
 import { findAnschreiben } from '../lib/anschreiben-datei.ts';
+import { fassungFuerJob, mitTechInfos, stackSatz, type Lebenslauf } from '../lib/lebenslauf.ts';
 import { logTimestamp } from '../lib/log-timestamp.ts';
 import { config } from '../config.ts';
 import type { ComposedEmail, MailTransport } from './transport.ts';
+import { lastContactAt } from '../lib/followup.ts';
+import { newsletterZeilen, standardNewsletter, type NewsletterQuelle } from '../lib/neuigkeiten.ts';
 
 // Re-Export statt zweiter Definition: der Typ gehört jetzt zum Transport-Seam
 // (mail/transport.ts), die Aufrufer sollen ihn aber weiter von hier bekommen können.
@@ -31,7 +35,7 @@ function requireGmailCredentials(): { user: string; pass: string } {
 // Ein IMAP-Zugang für alle drei Stellen, die einen brauchen (entwurf, fetchSentMails,
 // fetchInboxReplies) — vorher baute jede ihn sich einzeln zusammen. connect()/logout()
 // sitzen jetzt genau einmal, logout() garantiert per finally auch wenn fn() wirft.
-async function withImapClient<T>(fn: (client: ImapFlow) => Promise<T>): Promise<T> {
+export async function withImapClient<T>(fn: (client: ImapFlow) => Promise<T>): Promise<T> {
   const { user, pass } = requireGmailCredentials();
   const client = new ImapFlow({ host: 'imap.gmail.com', port: 993, secure: true, auth: { user, pass }, logger: false });
   await client.connect();
@@ -48,34 +52,89 @@ async function withImapClient<T>(fn: (client: ImapFlow) => Promise<T>): Promise<
 // bliebe sonst falsch klein.
 const KLEIN_NACH_ANREDE = /^(Die|Der|Das|Den|Dem|Des|Ein|Eine|Einen|Einem|Einer|Mit|Als|An|Auf|Bei|Für|In|Im|Seit|Nach|Durch|Um|Von|Vom|Zu|Zur|Zum|Über|Unter|Gerade|Schon|Bereits|Nachdem|Da|Weil|Wenn|Ob|Besonders|Gerne|Gern|Meine|Mein|Meinem|Meinen|Meiner)\b/;
 
-function kleinNachAnrede(text: string): string {
+// Nur Deutsch: nach "Dear Hiring Team," geht es im Englischen groß weiter.
+export function kleinNachAnrede(text: string, sprache: Sprache = 'de'): string {
+  if (sprache !== 'de') return text;
   return text.replace(KLEIN_NACH_ANREDE, w => w.toLowerCase());
 }
 
-// Signatur aus dem Profil; Platzhalter ("TODO …") bleiben draußen.
-function signatur(profile: ProfileData): string {
-  const links = [profile.links?.website, profile.links?.github].filter((l): l is string => !!l && !l.startsWith('TODO'));
-  return [profile.name, ...links].join('\n');
+const echterLink = (l: string | undefined): l is string => !!l && !l.startsWith('TODO');
+
+// Signatur aus dem Profil; Platzhalter ("TODO …") bleiben draußen. In der Bewerbung
+// stehen Website und Projekte schon im Text (linkZeilen) — dort nur noch GitHub; der
+// Nachfass hat keine Link-Zeilen und führt sie deshalb in der Signatur.
+function signatur(profile: ProfileData, mitSeiten = false): string {
+  const { website, projekte, github } = profile.links ?? {};
+  return [profile.name, ...(mitSeiten ? [website, projekte] : []), github].filter(echterLink).join('\n');
 }
 
-export async function composeEmail(job: Job, profile: ProfileData): Promise<ComposedEmail> {
+// Zwei Seiten mit verschiedenem Zweck (Kevin): die Website als kurzer, hübscher
+// Überblick, die Projektseite geht im Folien-Stil ins Detail.
+function linkZeilen(profile: ProfileData, t: Texte = TEXTE.de): string[] {
+  const { website, projekte } = profile.links ?? {};
+  return [
+    echterLink(website) ? `${t.ueberblick} ${website}` : null,
+    echterLink(projekte) ? `${t.projekteLink} ${projekte}` : null,
+  ].filter((z): z is string => z !== null);
+}
+
+// Mit Lebenslauf-Daten (cv) ist die Mail nur der Einstieg: erster Absatz des Anschreibens,
+// ein Stack-Satz und der Hinweis auf die Anhänge (Anschreiben, Lebenslauf, Tech-Infos;
+// gebaut in lib/versand-anhaenge.ts). Der Mail-Text ist das, was sicher gelesen wird —
+// darum der stärkste Absatz und der konkrete Stack-Beleg, nicht der ganze Brief.
+// Ohne cv (null) wie früher: der ganze Brief im Text, Lebenslauf im Anhang.
+// Erster Absatz des Anschreibens plus Stack-Satz (nicht bei Büro-Jobs) — der Text der
+// Bewerbungsmail und zugleich die Kurzfassung fürs Formular-Panel (lib/formular.ts).
+export function briefEinstieg(brief: string, job: Pick<Job, 'title' | 'description' | 'bereich' | 'sprache'>, cv: Lebenslauf): string {
+  const satz = stackSatz(fassungFuerJob(cv, job), texteFuer(job));
+  return [brief.split(/\n\s*\n/)[0].trim(), ...(satz && job.bereich !== 'buero' ? [satz] : [])].join(' ');
+}
+
+// job.email kommt aus gescrapten Daten (Inserat, firmenabc, herold) oder Handeingabe und
+// geht roh als "to" an nodemailer. nodemailer liest daraus eine Adressliste: Komma,
+// Semikolon, Gruppen ("Team: a@x, b@y;"), Display-Namen ("a@gut.at <b@boese.at>"),
+// Kommentare und Quotes ergeben andere oder zusätzliche Empfänger — und bis 10.1.3
+// sogar eine andere Domain als im Header (GHSA-85x2-q946-cp5h, GHSA-cc9r-2j5m-2m83).
+// Darum nur genau EINE nackte Adresse; alles andere wird abgelehnt statt "repariert".
+const EINZELADRESSE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+
+export function pruefeEmpfaenger(email: string): string {
+  if (!EINZELADRESSE.test(email)) {
+    throw new Error(`Ungültige Empfängeradresse ${JSON.stringify(email)} — erlaubt ist genau eine Adresse ohne Namen, Kommentar oder Liste`);
+  }
+  return email;
+}
+
+export async function composeEmail(job: Job, profile: ProfileData, cv: Lebenslauf | null = null): Promise<ComposedEmail> {
   if (!job.email) throw new Error(`Job ${job.id} hat keine E-Mail-Adresse`);
+  pruefeEmpfaenger(job.email);
 
   const letterPath = await findAnschreiben(job);
   if (!letterPath) throw new Error(`Job ${job.id} hat kein Anschreiben in ${config.anschreibenDir}`);
-  const body = kleinNachAnrede((await readFile(letterPath, 'utf8')).trim());
+  // Sprache des Briefs (job.sprache, gesetzt beim Schreiben) bestimmt alle festen Texte.
+  const t = texteFuer(job);
+  const brief = kleinNachAnrede((await readFile(letterPath, 'utf8')).trim(), job.sprache);
+
+  let body = brief;
+  let anhangZeile: string = t.anhangAlt;
+  if (cv) {
+    const f = fassungFuerJob(cv, job);
+    body = briefEinstieg(brief, job, cv);
+    anhangZeile = mitTechInfos(f, job) ? t.anhangMitTech : t.anhang;
+  }
 
   return {
     to: job.email,
-    subject: `Bewerbung als ${job.title} bei ${job.company}`,
+    subject: bewerbungsBetreff(job),
     text: [
-      'Sehr geehrte Damen und Herren,',
+      t.anrede,
       '',
       body,
       '',
-      'Meinen Lebenslauf finden Sie im Anhang, meine Projekte auf meiner Website.',
+      anhangZeile,
+      ...linkZeilen(profile, t),
       '',
-      'Mit freundlichen Grüßen',
+      t.gruss,
       signatur(profile),
     ].join('\n'),
   };
@@ -87,28 +146,39 @@ export async function composeEmail(job: Job, profile: ProfileData): Promise<Comp
 // zuzuordnen ("Re: Bewerbung als X bei Y"). Ein eigener Nachfass-Betreff würde eine Antwort
 // darauf am Betreff-Tiebreaker vorbeilaufen lassen.
 //
-// Kein Anschreiben-Text: der ist beim Empfänger schon, ein zweites Mal derselbe Brief
-// liest sich wie ein kaputtes Skript (Kevin wollte deshalb ausdrücklich eine kurze Nachfrage).
-export async function composeFollowUp(job: Job, profile: ProfileData): Promise<ComposedEmail> {
+// Kein Anschreiben-Text, keine "warum keine Antwort"-Nachfrage: der Nachfass ist ein kleiner
+// Newsletter (Kevin, 2026-11-17) — was seit dem letzten Kontakt neu gebaut wurde
+// (config/neuigkeiten.json) plus die Commits seither. Gibt es seit dem letzten Kontakt
+// nichts Neues, wirft er: ein Newsletter ohne Neuigkeit ist nur die alte Nachfrage.
+export async function composeFollowUp(job: Job, profile: ProfileData, newsletter: NewsletterQuelle = standardNewsletter): Promise<ComposedEmail> {
   if (!job.email) throw new Error(`Job ${job.id} hat keine E-Mail-Adresse`);
+  pruefeEmpfaenger(job.email);
 
-  // Ohne sentAt (Altbestand) bleibt der Satz datumslos, statt ein Datum zu erfinden.
-  const datum = job.sentAt
-    ? ` am ${new Date(job.sentAt).toLocaleDateString('de-AT', { day: 'numeric', month: 'long', year: 'numeric' })}`
-    : '';
+  const t = texteFuer(job);
+  const sprache = job.sprache ?? 'de';
+  // Ohne Kontaktdatum (Altbestand) bleibt der Satz datumslos, statt ein Datum zu erfinden;
+  // als Stichtag zählt dann alles.
+  const letzter = lastContactAt(job);
+  const datum = letzter
+    ? new Date(letzter).toLocaleDateString(t.locale, { day: 'numeric', month: 'long', year: 'numeric' })
+    : null;
+  const news = await newsletter(letzter ? new Date(letzter) : new Date(0));
+  if (news.eintraege.length === 0) throw new Error('Seit dem letzten Kontakt gibt es nichts Neues (config/neuigkeiten.json)');
 
   return {
     to: job.email,
-    subject: `Bewerbung als ${job.title} bei ${job.company}`,
+    subject: bewerbungsBetreff(job),
     text: [
-      'Sehr geehrte Damen und Herren,',
+      t.anrede,
       '',
-      `ich habe mich${datum} bei Ihnen als ${job.title} beworben und möchte nachfragen, ob meine Unterlagen angekommen sind und wie der aktuelle Stand ist.`,
+      t.nachfass(job.title, datum),
       '',
-      'Über eine kurze Rückmeldung würde ich mich freuen.',
+      ...newsletterZeilen(news, sprache),
       '',
-      'Mit freundlichen Grüßen',
-      signatur(profile),
+      t.nachfassBitte,
+      '',
+      t.gruss,
+      signatur(profile, true),
     ].join('\n'),
   };
 }
@@ -124,6 +194,8 @@ function buildRawMessage(from: string, email: ComposedEmail): Promise<Buffer> {
     subject: email.subject,
     text: email.text,
     attachments: email.attachments ?? [],
+    inReplyTo: email.inReplyTo,
+    references: email.references,
   });
   return mail.compile().build();
 }
@@ -151,6 +223,8 @@ export const gmailTransport: MailTransport = {
       subject: email.subject,
       text: email.text,
       attachments: email.attachments ?? [],
+      inReplyTo: email.inReplyTo,
+      references: email.references,
     });
   },
 };
@@ -172,7 +246,8 @@ export interface SentMail {
 }
 
 // Was im Gesendet-Ordner eine Bewerbung ist — automatisch, ohne Handarbeit in Gmail:
-//  - "Bewerbung" im Betreff (der Bot schreibt "Bewerbung als <Titel> bei <Firma>"),
+//  - "Bewerbung" im Betreff (der Bot schreibt "Bewerbung als <Titel> bei <Firma>",
+//    bei englischen Briefen "Application for <Titel> at <Firma>", lib/sprache.ts),
 //    aber keine Antwort/Weiterleitung (Re:/AW:/WG:/Fwd:): die gehören zu einer
 //    bestehenden Bewerbung und stünden sonst als zweite im Kalender und Nachweis;
 //  - oder eins der Labels, auch als Unterlabel ("Bewerbungen/Beworben").
@@ -187,7 +262,7 @@ export function istBewerbung(mail: SentMail): boolean {
     const name = l.toLowerCase().split('/').pop()!;
     return BEWERBUNGS_LABELS.some(b => name === b.toLowerCase());
   });
-  return label || (/bewerbung/i.test(mail.subject) && !ANTWORT_PRAEFIX.test(mail.subject));
+  return label || (/bewerbung|^\s*application for\b/i.test(mail.subject) && !ANTWORT_PRAEFIX.test(mail.subject));
 }
 
 // Gmail lokalisiert den Gesendet-Ordner ("[Gmail]/Sent Mail" vs. "[Gmail]/Gesendet"),
@@ -197,6 +272,24 @@ export function istBewerbung(mail: SentMail): boolean {
 async function sentMailboxPath(client: ImapFlow): Promise<string> {
   const boxes = await client.list();
   return boxes.find(b => b.specialUse === '\\Sent')?.path ?? '[Gmail]/Sent Mail';
+}
+
+// imapflow 2 typisiert envelope.date als string | Date. Fehlt das Datum oder ist es
+// nicht lesbar, gilt wie bisher "jetzt" (das Postfach liefert immer ein Datum, die
+// Mail soll nicht wegen eines kaputten Headers verschwinden).
+export function alsDate(v: string | Date | null | undefined, fallback: () => Date = () => new Date()): Date {
+  if (v === null || v === undefined || v === '') return fallback();
+  const d = v instanceof Date ? v : new Date(v);
+  return Number.isNaN(d.getTime()) ? fallback() : d;
+}
+
+// Inhalt eines download()-Ergebnisses als UTF-8. imapflow 2 liefert bei "nichts
+// gefunden" (keine Mailbox, Teil fehlt) ein Ergebnis ohne content statt zu werfen -> null.
+export async function leseDownload(res: { content?: AsyncIterable<unknown> }): Promise<string | null> {
+  if (!res.content) return null;
+  const chunks: Buffer[] = [];
+  for await (const c of res.content) chunks.push(c as Buffer);
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 // readOnly:true ist Absicht und keine Optimierung: der Sync darf nichts senden,
@@ -214,7 +307,7 @@ export async function fetchSentMails(since: Date): Promise<SentMail[]> {
       mails.push({
         to,
         subject: msg.envelope?.subject ?? '',
-        date: msg.envelope?.date ?? new Date(),
+        date: alsDate(msg.envelope?.date),
         labels: [...(msg.labels ?? [])],
       });
     }
@@ -229,7 +322,7 @@ export async function fetchInboxReplies(since: Date): Promise<InboxReply[]> {
     for await (const msg of client.fetch({ since }, { envelope: true, uid: true })) {
       const from = msg.envelope?.from?.[0]?.address;
       if (!from) continue;
-      replies.push({ from, subject: msg.envelope?.subject ?? '', date: msg.envelope?.date ?? new Date(), uid: msg.uid });
+      replies.push({ from, subject: msg.envelope?.subject ?? '', date: alsDate(msg.envelope?.date), uid: msg.uid });
     }
     return replies;
   });
@@ -266,10 +359,8 @@ export async function fetchReplyTexts(uids: number[]): Promise<Map<number, { tex
       const part = plain ?? textTeil(bs, 'text/html');
       if (!part) continue;
       try {
-        const { content } = await client.download(String(uid), part, { uid: true, maxBytes: 200_000 });
-        const chunks: Buffer[] = [];
-        for await (const c of content) chunks.push(c as Buffer);
-        texte.set(uid, { text: Buffer.concat(chunks).toString('utf8'), html: !plain });
+        const text = await leseDownload(await client.download(String(uid), part, { uid: true, maxBytes: 200_000 }));
+        if (text !== null) texte.set(uid, { text, html: !plain });
       } catch {
         // Einzelne kaputte Mail soll den Sync nicht kippen.
       }

@@ -1,0 +1,59 @@
+{
+  "name": "Vorname Nachname",
+  "titel": "Wunschberuf / Berufsbezeichnung",
+  "kurzprofil": "Zwei, drei Sätze über dich: was du kannst, was du suchst, was dich ausmacht.",
+  "kontakt": {
+    "E-Mail": "name@example.com",
+    "Telefon": "+43 000 0000000",
+    "Adresse": "Straße 1, 4020 Linz",
+    "Website": "",
+    "GitHub": "",
+    "Geburtsdatum": "",
+    "Staatsangehörigkeit": ""
+  },
+  "kenntnisse": {
+    "Programmiersprachen": [],
+    "Frameworks": [],
+    "Datenbanken": [],
+    "Tools": [
+      "Microsoft Office"
+    ],
+    "Persönlich": [
+      "Teamfähig",
+      "Zuverlässig"
+    ]
+  },
+  "projekte": [
+    {
+      "name": "Beispielprojekt",
+      "untertitel": "kurz, worum es geht",
+      "kontext": "privat / Schule / Job",
+      "punkte": [
+        "Was du gemacht hast, in einem Satz."
+      ],
+      "tech": []
+    }
+  ],
+  "berufserfahrung": [
+    {
+      "titel": "Position — Firma",
+      "zeit": "2023 – heute",
+      "ort": "Linz",
+      "punkte": [
+        "Aufgabe oder Erfolg in einem Satz."
+      ]
+    }
+  ],
+  "ausbildung": [
+    {
+      "titel": "Abschluss — Schule",
+      "zeit": "2018 – 2022",
+      "ort": "Linz"
+    }
+  ],
+  "sprachkenntnisse": [
+    "Deutsch (Muttersprache)",
+    "Englisch (gut)"
+  ],
+  "zertifikate": []
+}

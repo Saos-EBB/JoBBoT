@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { runGmailSync, fetchAndFillReplies, type ReplyFetchResult } from '../../lib/gmail-sync.ts';
+import { runGmailSync, fetchAndFillReplies, defaultDeps, defaultReplyDeps, type ReplyFetchResult } from '../../lib/gmail-sync.ts';
 import { respondJson, readJsonBody } from './http.ts';
 import type { Ctx } from './context.ts';
 
@@ -8,7 +8,11 @@ export type RepliesFetchResponse = ReplyFetchResult;
 export async function handleGmailRoutes(req: IncomingMessage, res: ServerResponse, url: URL, ctx: Ctx): Promise<boolean> {
   if (req.method === 'POST' && url.pathname === '/api/gmail-sync') {
     try {
-      const result = await runGmailSync(ctx.storage);
+      // ?jev=0: in der UI die RAM-Frage abgelehnt → abgleichen ohne Antwort-Art (bleibt
+      // offen, zählt als ohneArt, der nächste Sync versucht es wieder).
+      const result = await runGmailSync(ctx.storage, url.searchParams.get('jev') === '0'
+        ? { ...defaultDeps, classifyReply: async () => null }
+        : defaultDeps);
       respondJson(res, 200, result);
     } catch (err) {
       respondJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
@@ -20,7 +24,9 @@ export async function handleGmailRoutes(req: IncomingMessage, res: ServerRespons
   // ein Button/eine Route, systemd-Scheduling wäre ein separater Auftrag).
   if (req.method === 'POST' && url.pathname === '/api/mail/replies/fetch') {
     try {
-      const result = await fetchAndFillReplies(ctx.storage);
+      const result = await fetchAndFillReplies(ctx.storage, url.searchParams.get('jev') === '0'
+        ? { ...defaultReplyDeps, classifyReply: async () => null }
+        : defaultReplyDeps);
       respondJson(res, 200, result);
     } catch (err) {
       respondJson(res, 500, { error: err instanceof Error ? err.message : String(err) });

@@ -43,7 +43,7 @@ test('saveEmail: trimmt und speichert eine nicht-leere Adresse, patcht und melde
   const calls: Array<{ body: unknown }> = [];
   t.after(withFetch((async (_url: string, init?: RequestInit) => {
     calls.push({ body: init?.body });
-    return { ok: true } as Response;
+    return { ok: true, json: async () => ({ mailCheck: 'ok' }) } as Response;
   }) as typeof fetch));
 
   const said: Array<[string, string | undefined]> = [];
@@ -53,7 +53,7 @@ test('saveEmail: trimmt und speichert eine nicht-leere Adresse, patcht und melde
   await flushAsync();
 
   assert.deepEqual(JSON.parse(calls[0].body as string), { email: 'a@b.at' });
-  assert.deepEqual(patched, [['job1', { email: 'a@b.at' }]]);
+  assert.deepEqual(patched, [['job1', { email: 'a@b.at', mailCheck: 'ok' }]]);
   assert.deepEqual(said, [['Adresse gespeichert', undefined]]);
 });
 
@@ -61,7 +61,7 @@ test('saveEmail: leere Eingabe entfernt die Adresse (null statt leerem String)',
   const calls: Array<{ body: unknown }> = [];
   t.after(withFetch((async (_url: string, init?: RequestInit) => {
     calls.push({ body: init?.body });
-    return { ok: true } as Response;
+    return { ok: true, json: async () => ({}) } as Response;
   }) as typeof fetch));
 
   const said: Array<[string, string | undefined]> = [];
@@ -71,8 +71,21 @@ test('saveEmail: leere Eingabe entfernt die Adresse (null statt leerem String)',
   await flushAsync();
 
   assert.deepEqual(JSON.parse(calls[0].body as string), { email: null });
-  assert.deepEqual(patched, [['job1', { email: null }]]);
+  assert.deepEqual(patched, [['job1', { email: null, mailCheck: undefined }]]);
   assert.deepEqual(said, [['Adresse entfernt', undefined]]);
+});
+
+test('saveEmail: Server meldet tote Domain → gespeichert, aber err-Toast', async (t) => {
+  t.after(withFetch((async () => ({ ok: true, json: async () => ({ mailCheck: 'tot' }) } as Response)) as typeof fetch));
+
+  const said: Array<[string, string | undefined]> = [];
+  const patched: Array<[string, unknown]> = [];
+  const { saveEmail } = useJobEdits((m, k) => said.push([m, k]), (id, p) => patched.push([id, p]));
+  saveEmail('job1', 'hr@gibtsnicht.at');
+  await flushAsync();
+
+  assert.deepEqual(patched, [['job1', { email: 'hr@gibtsnicht.at', mailCheck: 'tot' }]]);
+  assert.deepEqual(said, [['Adresse gespeichert — aber die Domain nimmt keine Mail an', 'err']]);
 });
 
 test('saveEmail: Fehlschlag meldet err-Toast und patcht nicht', async (t) => {

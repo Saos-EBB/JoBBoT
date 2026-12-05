@@ -1,0 +1,57 @@
+{
+  "_hinweis": "Feste Lebenslauf-Fassungen (lib/cv-fassung.ts), Inhalt aus config/lebenslauf.json. Nur titel und kurzprofil sind eigener Text, alles andere wird ausgewählt: gruppen = Kenntnis-Gruppen in dieser Reihenfolge (fehlende fallen weg), vorne = diese Begriffe innerhalb ihrer Gruppe zuerst, projekte = Projekte nach Name in dieser Reihenfolge (fehlende fallen weg), punkte = je Berufserfahrung (nach titel) die Nummern der Punkte, ab 0, in dieser Reihenfolge (fehlender Eintrag = alle Punkte, [] = keine), berufZuerst = Berufserfahrung vor den Projekten.",
+  "support": {
+    "titel": "IT-Support",
+    "kurzprofil": "Kurzprofil für diese Fassung.",
+    "gruppen": [],
+    "vorne": [],
+    "projekte": [],
+    "punkte": {},
+    "berufZuerst": true
+  },
+  "fullstack": {
+    "titel": "Fullstack-Entwicklung",
+    "kurzprofil": "Kurzprofil für diese Fassung.",
+    "gruppen": [],
+    "vorne": [],
+    "projekte": [],
+    "punkte": {},
+    "berufZuerst": true
+  },
+  "web": {
+    "titel": "Webentwicklung",
+    "kurzprofil": "Kurzprofil für diese Fassung.",
+    "gruppen": [],
+    "vorne": [],
+    "projekte": [],
+    "punkte": {},
+    "berufZuerst": true
+  },
+  "backend": {
+    "titel": "Backend-Entwicklung",
+    "kurzprofil": "Kurzprofil für diese Fassung.",
+    "gruppen": [],
+    "vorne": [],
+    "projekte": [],
+    "punkte": {},
+    "berufZuerst": true
+  },
+  "db": {
+    "titel": "Datenbanken",
+    "kurzprofil": "Kurzprofil für diese Fassung.",
+    "gruppen": [],
+    "vorne": [],
+    "projekte": [],
+    "punkte": {},
+    "berufZuerst": true
+  },
+  "buero": {
+    "titel": "Büro / Administration",
+    "kurzprofil": "Kurzprofil für diese Fassung.",
+    "gruppen": [],
+    "vorne": [],
+    "projekte": [],
+    "punkte": {},
+    "berufZuerst": true
+  }
+}
