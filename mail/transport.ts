@@ -17,6 +17,10 @@ export interface ComposedEmail {
   text: string;
   cc?: string | null;
   attachments?: Anhang[];
+  // Nur bei Antworten aus dem Postfach (lib/postfach.ts): hängt die Mail in den
+  // Gmail-Thread der Originalmail ein.
+  inReplyTo?: string;
+  references?: string[];
 }
 
 export interface MailTransport {
@@ -26,7 +30,7 @@ export interface MailTransport {
 }
 
 function zeile(art: 'draft' | 'send', email: ComposedEmail): string {
-  const anhang = email.attachments?.length ? ` (Anhang: ${email.attachments[0].filename})` : '';
+  const anhang = email.attachments?.length ? ` (Anhang: ${email.attachments.map(a => a.filename).join(', ')})` : '';
   const cc = email.cc ? ` (CC: ${email.cc})` : '';
   return `[MAIL_DRY_RUN] ${art} → ${email.to} — ${email.subject}${anhang}${cc}`;
 }

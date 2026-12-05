@@ -11,7 +11,7 @@
 // Erkannt werden alle Arten von JEV (lib/reply-kind-jev.ts), das ist der Weg im Sync.
 // classifyReply() hier ist die alte Regex-Erkennung — im Sync nicht mehr benutzt, bleibt
 // als Option (regexReplyClassifier, z. B. ohne llama-server). Sie kennt nur absage und
-// eingang und übersah viele Absagen und alle Portal-Bitten.
+// eingang und übersah im Bench (data/reply-bench/) viele Absagen und alle Portal-Bitten.
 // Bewusst nur feste Wendungen — ein nacktes "leider" steht auch in "leider konnte ich
 // Ihren Anhang nicht öffnen" und ist allein kein Absage-Signal.
 

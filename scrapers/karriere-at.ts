@@ -1,6 +1,6 @@
 import { fetchPage, sleep } from '../lib/fetch-page.ts';
 import { normalizeDescription } from '../lib/normalize-description.ts';
-import { runDetailPhase } from '../lib/scrape-detail.ts';
+import { runDetailPhase, hinweisKanal, fehlerText } from '../lib/scrape-detail.ts';
 import type { ScrapedJob, ScrapeOptions, ScraperAdapter } from './interface.ts';
 import { searchSlug } from '../lib/slugify.ts';
 import { usableQueries } from '../lib/query-schema.ts';
@@ -81,7 +81,7 @@ export const karriereAtAdapter: ScraperAdapter = {
   querySchema: [
     { key: 'keyword', label: 'Suchbegriff', required: true, format: 'slug', placeholder: 'junior-entwickler' },
   ],
-  async scrape({ queries, keep, onProgress, onUnitDone }: ScrapeOptions) {
+  async scrape({ queries, keep, onProgress, onUnitDone, onHinweis }: ScrapeOptions) {
     const found: ScrapedJob[] = [];
     const usable = usableQueries(karriereAtAdapter, queries);
     for (let qi = 0; qi < usable.length; qi++) {
@@ -91,12 +91,13 @@ export const karriereAtAdapter: ScraperAdapter = {
         const searchHtml = await fetchSearchPage(keyword);
         found.push(...parseSearchPage(searchHtml));
       } catch (err) {
-        console.warn(`[karriere.at] search fehlgeschlagen: ${keyword}`, err);
+        hinweisKanal('karriere.at', onHinweis)(`Suche fehlgeschlagen: ${keyword} (${fehlerText(err)})`);
       }
     }
     const candidates = finalizeResults('karriere.at', found, keep);
     return runDetailPhase(candidates, {
       source: 'karriere.at',
+      onHinweis,
       fetchDetail: async job => parseDetailPage(await fetchDetailPage(job.url), job),
       onProgress,
       onUnitDone,

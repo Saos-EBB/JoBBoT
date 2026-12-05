@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { ramFrage } from './ram-frage.ts';
 import type { Job } from '../../scrapers/interface.ts';
 import type { CalendarEvent } from '../components/calendar.tsx';
 import { HISTORY_START } from '../../lib/calendar.ts';
@@ -13,7 +14,7 @@ export function useMailSync(
   say: (msg: string, kind?: 'ok' | 'err') => void,
   refetchJobs: () => void,
   setCalendarEvents: (events: CalendarEvent[]) => void,
-  patch: (id: string, p: { status?: Job['status']; followUps?: Job['followUps'] }) => void,
+  patch: (id: string, p: { status?: Job['status']; followUps?: Job['followUps']; inseratOffline?: Job['inseratOffline'] }) => void,
   setDetailOpen: (open: boolean) => void,
 ) {
   const [replyOnly, setReplyOnly] = useState(false);
@@ -44,7 +45,9 @@ export function useMailSync(
   async function fetchReplies() {
     setRepliesFetching(true);
     try {
-      const res = await fetch('/api/mail/replies/fetch', { method: 'POST' });
+      // Abgelehnt → trotzdem abrufen, nur ohne Antwort-Art (JEV bleibt schlafen).
+      const jev = await ramFrage(['filter'], 'Die Antwort-Art (JEV)');
+      const res = await fetch(`/api/mail/replies/fetch${jev ? '' : '?jev=0'}`, { method: 'POST' });
       const data = await res.json() as RepliesFetchResponse | ErrorResponse;
       if (!res.ok) { say(`Antworten-Abruf fehlgeschlagen: ${(data as ErrorResponse).error}`, 'err'); return; }
       const ok = data as RepliesFetchResponse;
@@ -87,10 +90,13 @@ export function useMailSync(
   // Trägt sentAt/replyReceivedAt nach, die im Job-JSON fehlen — read-only gegenüber
   // Gmail, füllt nur Lücken (siehe POST /api/gmail-sync). Läuft synchron durch zwei
   // IMAP-Ordner, kann bei großem Postfach also dauern; deshalb der Fetching-Zustand.
-  async function syncGmail() {
+  // mitJev false (eigener Knopf): gar keine RAM-Frage, die Antwort-Art bleibt offen.
+  async function syncGmail(mitJev = true) {
     setGmailSyncing(true);
     try {
-      const res = await fetch('/api/gmail-sync', { method: 'POST' });
+      // Abgelehnt → trotzdem abgleichen, nur ohne Antwort-Art (JEV bleibt schlafen).
+      const jev = mitJev && await ramFrage(['filter'], 'Der Gmail-Sync (Antwort-Art per JEV)');
+      const res = await fetch(`/api/gmail-sync${jev ? '' : '?jev=0'}`, { method: 'POST' });
       const data = await res.json() as GmailSyncResult | ErrorResponse;
       if (!res.ok) { say(`Gmail-Sync fehlgeschlagen: ${(data as ErrorResponse).error}`, 'err'); return; }
       const ok = data as GmailSyncResult;
@@ -103,7 +109,7 @@ export function useMailSync(
         + `${ok.markiert} als Bewerbung markiert → ${ok.sentGefuellt} Jobs verknüpft, `
         + `${ok.ohneJob} nur Mail · ${ok.replyGefuellt} Antworten`
         + (ok.absagen ? `, ${ok.absagen} neue Absage(n)` : '')
-        + (ok.ohneArt ? `, ${ok.ohneArt} ohne Einstufung (JEV nicht erreichbar?)` : ''),
+        + (ok.ohneArt ? `, ${ok.ohneArt} ohne Einstufung${jev ? ' (JEV nicht erreichbar?)' : ' (ohne JEV)'}` : ''),
         'ok'
       );
       if (ok.sentGefuellt > 0 || ok.replyGefuellt > 0 || ok.postausgangGesendet > 0 || ok.artGesetzt > 0) {
@@ -125,6 +131,7 @@ export function useMailSync(
     if (ids.length === 0) return;
     setFollowUpBusy(true);
     let ok = 0;
+    let offline = 0;
     let letzterFehler = '';
     for (const id of ids) {
       try {
@@ -133,7 +140,13 @@ export function useMailSync(
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ via }),
         });
-        if (!res.ok) { letzterFehler = ((await res.json()) as ErrorResponse).error ?? 'Fehler'; continue; }
+        if (!res.ok) {
+          const body = (await res.json()) as ErrorResponse & { offline?: boolean };
+          // Inserat offline: kein Nachfass, Job fällt aus der Liste (lib/followup.ts).
+          if (body.offline) { patch(id, { inseratOffline: new Date().toISOString() }); offline++; continue; }
+          letzterFehler = body.error ?? 'Fehler';
+          continue;
+        }
         const updated = (await res.json()) as Job;
         patch(id, { followUps: updated.followUps });
         ok++;
@@ -144,8 +157,9 @@ export function useMailSync(
     setFollowUpBusy(false);
     setFollowUpSelection(new Set());
     const verb = via === 'sent' ? 'gesendet' : 'als Entwurf angelegt';
-    if (ok === ids.length) say(`${ok} Nachfass ${verb}`);
-    else say(`${ok} von ${ids.length} ${verb} — ${letzterFehler}`, 'err');
+    const offlineText = offline ? ` · ${offline} Inserat${offline === 1 ? '' : 'e'} offline, übersprungen` : '';
+    if (ok + offline === ids.length) say(`${ok} Nachfass ${verb}${offlineText}`);
+    else say(`${ok} von ${ids.length} ${verb}${offlineText} — ${letzterFehler}`, 'err');
   }
 
   // "Entwurf erzeugen" heißt: echten Gmail-Entwurf per IMAP anlegen

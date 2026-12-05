@@ -84,3 +84,15 @@ test('die echte config/sources.json ist gültig', async () => {
   const { loadSources } = await import('../lib/sources.ts');
   assert.deepEqual(validateSources(loadSources()), []);
 });
+
+test('validateSources: bereich-Etikett erlaubt, falscher Wert gemeldet', () => {
+  assert.deepEqual(validateSources({ 'karriere.at': { enabled: true, queries: [{ keyword: 'x', bereich: 'buero' }] } }), []);
+  const f = validateSources({ 'karriere.at': { enabled: true, queries: [{ keyword: 'x', bereich: 'remote' }] } });
+  assert.equal(f.length, 1);
+  assert.match(f[0], /bereich "remote"/);
+});
+
+test('config/sources.json selbst ist gültig (mit bereich-Etiketten)', async () => {
+  const { loadSources } = await import('../lib/sources.ts');
+  assert.deepEqual(validateSources(loadSources()), []);
+});

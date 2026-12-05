@@ -1,5 +1,6 @@
 import { fetchInboxReplies, fetchSentMails, fetchReplyTexts, istBewerbung, type SentMail, type InboxReply } from '../mail/gmail.ts';
 import { matchSent, classifyReplies, gehoertZuJob, type ReplyMatch } from './mail-match.ts';
+import { istBewerbungsMail } from './postfach.ts';
 import { strongerKind, htmlToText } from './reply-kind.ts';
 import type { ReplyClassifier } from './reply-kind.ts';
 import { createJevReplyClassifier } from './reply-kind-jev.ts';
@@ -70,6 +71,23 @@ async function markiereAntwortArten(storage: Storage, matched: ReplyMatch[], tex
   return ergebnis;
 }
 
+// Antworten ohne Job, die das Postfach trotzdem zeigt (mehrdeutig oder Bewerbungsbetreff):
+// JEV stuft sie ein, das Urteil landet nur im Cache (data/reply-kinds.json), den das
+// Postfach liest. An Jobs ändert sich nichts. Liefert, wie viele ohne Urteil blieben.
+async function stufeOhneJobEin(replies: InboxReply[], matched: ReplyMatch[], ambiguous: { reply: InboxReply }[], texteHolen: TexteHolen, klassifiziere: ReplyClassifier): Promise<number> {
+  const zugeordnet = new Set(matched.map(m => m.reply));
+  const mehrdeutig = new Set(ambiguous.map(a => a.reply));
+  const offen = replies.filter(r => !zugeordnet.has(r) && (mehrdeutig.has(r) || istBewerbungsMail(r.from, r.subject)));
+  if (offen.length === 0) return 0;
+  const texte = await texteHolen(offen.flatMap(r => (r.uid != null ? [r.uid] : [])));
+  let ohneArt = 0;
+  for (const reply of offen) {
+    const t = reply.uid != null ? texte.get(reply.uid) : undefined;
+    if (!(await klassifiziere(reply, t ? (t.html ? htmlToText(t.text) : t.text) : ''))) ohneArt++;
+  }
+  return ohneArt;
+}
+
 export interface GmailSyncDeps {
   fetchSentMails: (since: Date) => Promise<SentMail[]>;
   fetchInboxReplies: (since: Date) => Promise<InboxReply[]>;
@@ -83,7 +101,7 @@ export interface GmailSyncDeps {
   classifyReply?: ReplyClassifier;
 }
 
-const defaultDeps: GmailSyncDeps = { fetchSentMails, fetchInboxReplies, saveMailEvents, fetchReplyTexts };
+export const defaultDeps: GmailSyncDeps = { fetchSentMails, fetchInboxReplies, saveMailEvents, fetchReplyTexts };
 
 export async function runGmailSync(storage: Storage, deps: GmailSyncDeps = defaultDeps): Promise<GmailSyncResult> {
   const jobs = await storage.list();
@@ -137,13 +155,16 @@ export async function runGmailSync(storage: Storage, deps: GmailSyncDeps = defau
   const nachSent = await storage.list();
   const replies = await deps.fetchInboxReplies(since);
   let replyGefuellt = 0;
-  const { matched } = classifyReplies(replies, nachSent);
+  const { matched, ambiguous } = classifyReplies(replies, nachSent);
   for (const { job, reply } of matched) {
     if (job.replyReceivedAt) continue; // Lücken füllen, nicht überschreiben
     await storage.update(job.id, { replyReceivedAt: reply.date.toISOString() });
     replyGefuellt++;
   }
-  const art = await markiereAntwortArten(storage, matched, deps.fetchReplyTexts ?? fetchReplyTexts, deps.classifyReply ?? createJevReplyClassifier());
+  const texteHolen = deps.fetchReplyTexts ?? fetchReplyTexts;
+  const klassifiziere = deps.classifyReply ?? createJevReplyClassifier();
+  const art = await markiereAntwortArten(storage, matched, texteHolen, klassifiziere);
+  art.ohneArt += await stufeOhneJobEin(replies, matched, ambiguous, texteHolen, klassifiziere);
 
   return {
     sentGescannt: alleSent.length,
@@ -178,7 +199,7 @@ export interface ReplyFetchDeps {
   fetchReplyTexts?: TexteHolen;
   classifyReply?: ReplyClassifier;
 }
-const defaultReplyDeps: ReplyFetchDeps = { fetchInboxReplies, fetchReplyTexts };
+export const defaultReplyDeps: ReplyFetchDeps = { fetchInboxReplies, fetchReplyTexts };
 
 // Eine mehrdeutige Antwort für die manuelle Zuordnung im UI: die Mail plus die offenen
 // gesendeten Jobs derselben Firma, aus denen der Nutzer wählt.

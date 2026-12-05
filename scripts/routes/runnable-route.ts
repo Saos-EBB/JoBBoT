@@ -1,5 +1,6 @@
 import type { ServerResponse } from 'node:http';
 import { respondJson } from './http.ts';
+import { blockiertDurch, type PipelineLauf } from './pipeline-lock.ts';
 
 interface RunHandle<TResult> {
   start(): string | null;
@@ -17,7 +18,14 @@ interface RunHandle<TResult> {
 // könnten zwei fast gleichzeitige POSTs beide noch den alten Status sehen und
 // beide einen Lauf starten (TOCTOU). Antwort geht sofort raus; der Rest läuft
 // im Hintergrund weiter (Fire-and-Poll, siehe GET .../status).
-export function beginRun<TResult>(res: ServerResponse, run: RunHandle<TResult>, onStart: () => void): string | null {
+// `lock`: Name in der Pipeline-Sperre (pipeline-lock.ts) — blockiert ein anderer Lauf,
+// gibt es 409 mit reason "blocked" und dem Namen des Blockierers.
+export function beginRun<TResult>(res: ServerResponse, run: RunHandle<TResult>, onStart: () => void, lock?: PipelineLauf): string | null {
+  const by = lock ? blockiertDurch(lock) : null;
+  if (by) {
+    respondJson(res, 409, { started: false, reason: 'blocked', by });
+    return null;
+  }
   const runId = run.start();
   if (!runId) {
     respondJson(res, 409, { started: false, reason: 'already-running' });

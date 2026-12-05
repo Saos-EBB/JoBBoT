@@ -1,5 +1,6 @@
 import type { Job } from '../scrapers/interface.ts';
 import type { InboxReply, SentMail } from '../mail/gmail.ts';
+import { bewerbungsBetreff } from './sprache.ts';
 
 export interface ReplyMatch {
   job: Job;
@@ -21,7 +22,7 @@ function domain(email: string): string {
 // Betreff wird nie gespeichert (siehe Recon Step 4), aber composeEmail() baut ihn
 // immer deterministisch aus title+company — zur Matching-Zeit exakt neu berechenbar.
 function reconstructedSubject(job: Job): string {
-  return `bewerbung als ${job.title} bei ${job.company}`.toLowerCase();
+  return bewerbungsBetreff(job).toLowerCase();
 }
 
 // Antworten hängen "Re:"/"AW:"/"WG:"/"Fwd:" (deutsche wie englische Clients) vor den
@@ -94,7 +95,7 @@ export function gehoertZuJob(mail: SentMail, jobs: Job[]): boolean {
 // zurück. Nötig für gelabelte Mails, zu denen es keinen Job (mehr) gibt — ohne das
 // stünde im Kalender nur eine nackte E-Mail-Adresse.
 export function parseBewerbungsBetreff(subject: string): { title: string; company: string } | null {
-  const m = subject.trim().match(/^Bewerbung als (.+) bei (.+)$/i);
+  const m = subject.trim().match(/^Bewerbung als (.+) bei (.+)$/i) ?? subject.trim().match(/^Application for (.+) at (.+)$/i);
   return m ? { title: m[1].trim(), company: m[2].trim() } : null;
 }
 

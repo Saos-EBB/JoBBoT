@@ -2,6 +2,7 @@
   "filterMode": "regex",
   "inference": {
     "think": false,
-    "writerTemperature": 0.3
+    "writerTemperature": 0.3,
+    "maxModelle": 1
   }
 }

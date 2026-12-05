@@ -1,12 +1,18 @@
 import type { Job } from '../scrapers/interface.ts';
 import type { Storage } from '../storage/json-store.ts';
-import type { ProfileData } from './profile.ts';
+import { profilFuer, type ProfileData } from './profile.ts';
 import type { ComposedEmail, MailTransport } from '../mail/transport.ts';
 import { trockenTransport } from '../mail/transport.ts';
 import { composeEmail, composeFollowUp, gmailTransport, logMailAction } from '../mail/gmail.ts';
-import { anhangWennVorhanden } from './attachment.ts';
+import { anhangWennVorhanden, type Anhang } from './attachment.ts';
+import { loadLebenslauf, type Lebenslauf } from './lebenslauf.ts';
+import { bewerbungsAnhaenge } from './versand-anhaenge.ts';
+import { findAnschreiben } from './anschreiben-datei.ts';
+import { readFile } from 'node:fs/promises';
 import { loadCc } from './cc.ts';
 import { recordFollowUp } from './followup.ts';
+import { checkOnline, type OnlineVerdict } from './offline-check.ts';
+import type { NewsletterQuelle } from './neuigkeiten.ts';
 import { config } from '../config.ts';
 
 // Eine Bewerbung rausschicken ist vier Schritte in fester Reihenfolge: Text bauen,
@@ -34,6 +40,26 @@ export interface VersandOptions {
   transport?: MailTransport;
   logPath?: string;
   now?: () => Date;
+  // Anhänge einer Bewerbung (Default: PDFs per Chromium, lib/versand-anhaenge.ts).
+  // Tests reichen eine Attrappe herein, damit kein Browser startet.
+  anhaenge?: (job: Job, profile: ProfileData, brief: string, cv: Lebenslauf) => Promise<Anhang[]>;
+  // Lebenslauf-Daten; Default config/lebenslauf.json. null = alter Weg (ganzer Brief
+  // im Mail-Text, statischer Lebenslauf als Anhang).
+  lebenslauf?: Lebenslauf | null;
+  // Nachfass: Neuigkeiten seit dem letzten Kontakt (Default config/neuigkeiten.json + git).
+  newsletter?: NewsletterQuelle;
+  // Nachfass: steht das Inserat noch? Default ein echter Request (lib/offline-check.ts).
+  online?: (job: Job) => Promise<OnlineVerdict>;
+}
+
+// Eigener Fehler, damit Aufrufer "Inserat weg" von einem kaputten Versand trennen können.
+export class InseratOffline extends Error {
+  constructor() { super('Inserat ist offline — kein Nachfass, Job aus der Nachfass-Liste genommen'); }
+}
+
+// In der Sprache des Briefs (job.sprache): englische Briefe bekommen lebenslauf.en.json.
+function lebenslaufOderNull(sprache: Job['sprache']): Lebenslauf | null {
+  try { return loadLebenslauf(undefined, sprache); } catch { return null; }
 }
 
 const AKTION = {
@@ -90,16 +116,42 @@ async function versendeUngesperrt(o: VersandOptions): Promise<Job> {
   const transport = o.transport ?? standardTransport();
   const jetzt = (o.now ?? (() => new Date()))();
 
+  // Nachfass nur auf eine Stelle, die es noch gibt (Kevin, 2026-11-17). Nur ein geprüftes
+  // 'offline' stoppt; 'unbekannt' (die meisten Quellen ohne Marker, Rate-Limit) lässt
+  // nachfassen. Der Status bleibt "gesendet" — die Bewerbung ging ja raus —, nur
+  // inseratOffline nimmt den Job aus der Nachfass-Liste (lib/followup.ts).
+  if (o.art === 'nachfass' && o.job.url) {
+    const urteil = await (o.online ?? checkOnline)(o.job).catch((): OnlineVerdict => 'unbekannt');
+    if (urteil === 'offline') {
+      await o.storage.update(o.job.id, { inseratOffline: jetzt.toISOString() });
+      throw new InseratOffline();
+    }
+  }
+
+  // Büro-Jobs mit Titel/Links aus profile.buero (lib/profile.ts).
+  const profile = profilFuer(o.job, o.profile);
+  const cv = o.art === 'bewerbung' ? (o.lebenslauf !== undefined ? o.lebenslauf : lebenslaufOderNull(o.job.sprache)) : null;
   const entwurfstext = o.art === 'nachfass'
-    ? await composeFollowUp(o.job, o.profile)
-    : await composeEmail(o.job, o.profile);
+    ? await composeFollowUp(o.job, profile, o.newsletter)
+    : await composeEmail(o.job, profile, cv);
+
+  // Bewerbung mit Lebenslauf-Daten: Anschreiben, CV pro Job und Tech-Infos als PDFs.
+  // Sonst (Nachfass, keine config/lebenslauf.json) der hochgeladene Lebenslauf.
+  let attachments: Anhang[];
+  if (cv) {
+    const briefPfad = await findAnschreiben(o.job);
+    const brief = briefPfad ? (await readFile(briefPfad, 'utf8')).trim() : '';
+    attachments = await (o.anhaenge ?? bewerbungsAnhaenge)(o.job, profile, brief, cv);
+  } else {
+    attachments = await anhangWennVorhanden();
+  }
 
   // CC und Anhang gehören zur Nachricht, nicht zum Transport — sonst müssten beide
   // Adapter dieselben zwei Dateien lesen und könnten auseinanderlaufen.
   const nachricht: ComposedEmail = {
     ...entwurfstext,
     cc: await loadCc(),
-    attachments: await anhangWennVorhanden(),
+    attachments,
   };
 
   // Erst zustellen, dann den Job weiterdrehen: schlägt der Versand fehl, bleibt der

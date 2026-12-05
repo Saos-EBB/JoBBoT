@@ -1,0 +1,155 @@
+{
+ "apiVersion": "2.2.19",
+ "documentationUrl": "https://jobi.cy/apidocs",
+ "friendlyNotice": "Thanks for using Jobicy API! Please ensure Jobicy is clearly credited with a direct link to the source, and all application buttons redirect to the original job URL provided in this feed. That’s all! You might be building something amazing, we wish you the best of luck!",
+ "jobCount": 30,
+ "lastUpdate": "2026-11-14T03:05:05+00:00",
+ "nextCursor": "AgAAAABq-DSwAAAAAGr3FK4AAAAAAAJ4fU0zVhQkI8JYfGeOL2bNeSwvpjGOV7-iA1vhuPyR3yEvmX93FzHFs-8t4uwSh3gSPHMNciGh3kucO8IpGVEdgTk",
+ "hasMore": true,
+ "appliedFilters": {
+  "count": 30,
+  "industry": "engineering"
+ },
+ "jobs": [
+  {
+   "id": 155305,
+   "url": "https://jobicy.com/jobs/155305-senior-staff-engineer-mobile-kotlin",
+   "jobSlug": "155305-senior-staff-engineer-mobile-kotlin",
+   "jobTitle": "Senior Staff Engineer - Mobile/Kotlin",
+   "companyName": "Fanatics",
+   "companyLogo": "https://jobicy.com/data/server-nyc0409/galaxy/mercury/2025/08/800c61bf-221.png",
+   "jobIndustry": [
+    "Software Engineering"
+   ],
+   "jobType": [
+    "Full-Time"
+   ],
+   "jobGeo": "USA",
+   "jobLevel": "Senior",
+   "jobExcerpt": "About Us Fanatics is building a leading global digital sports platform. We ignite the passions of global sports fans and maximize the presence and reach for our hundreds of sports partners globally by offering products and services across Fanatics Commerce, Fanatics Collectibles, and Fanatics Betting &amp; Gaming, allowing sports fans to Buy, Collect, and Bet.&hellip;",
+   "jobDescription": "<h3>About Us</h3>\n<p>Fanatics is building a leading global digital sports platform. We ignite the passions of global sports fans and maximize the presence and reach for our hundreds of sports partners globally by offering products and services across Fanatics Commerce, Fanatics Collectibles, and Fanatics Betting &amp; Gaming, allowing sports fans to Buy, Collect, and Bet. Through the Fanatics platform, sports fans can buy licensed fan gear, jerseys, lifestyle and streetwear products, headwear, and hardgoods; collect physical and digital trading cards, sports memorabilia, and other digital assets; and bet as the company builds its Sportsbook and iGaming platform. Fanatics has an established database of over 100 million global sports fans; a global partner network with approximately 900 sports properties, including major national and international professional sports leagues, players associations, teams, colleges, college conferences and retail partners, 2,500 athletes and celebrities, and 200 exclusive athletes; and over 2,000 retail locations, including its Lids retail stores. Our more than 22,000 employees are committed to relentlessly enhancing the fan experience and delighting sports fans globally. </p>\n<p><strong>Overview </strong></p>\n<p>As a Sr. Staff Engineer at Fanatics, you are a recognized technical leader. You operate both strategically and hands-on while leading ambitious projects, and your solutions set the standard for the team. Your bold decisions balance immed",
+   "pubDate": "2026-11-14T03:05:05+00:00",
+   "salaryMin": 163000,
+   "salaryMax": 265000,
+   "salaryCurrency": "USD",
+   "salaryPeriod": "yearly"
+  },
+  {
+   "id": 155288,
+   "url": "https://jobicy.com/jobs/155288-ai-solution-engineer-technology-support",
+   "jobSlug": "155288-ai-solution-engineer-technology-support",
+   "jobTitle": "Ai Solution Engineer - (Technology Support)",
+   "companyName": "PointClickCare",
+   "companyLogo": "https://jobicy.com/data/server-nyc0409/galaxy/mercury/2022/02/94d5c7bae5858d7e126022ed422c639c.jpeg",
+   "jobIndustry": [
+    "Software Engineering"
+   ],
+   "jobType": [
+    "Full-Time"
+   ],
+   "jobGeo": "Canada",
+   "jobLevel": "Senior",
+   "jobExcerpt": "At PointClickCare our mission is simple: to help providers deliver exceptional care. And that starts with our people. As a leading health tech company that’s founder-led and privately held, we empower our employees to push boundaries, innovate, and shape the future of healthcare. With the largest long-term and post-acute care dataset and a Marketplace of&hellip;",
+   "jobDescription": "<p>At PointClickCare our mission is simple: to help providers deliver exceptional care. And that starts with our people. As a leading health tech company that’s founder-led and privately held, we empower our employees to push boundaries, innovate, and shape the future of healthcare.</p>\n<p>With the largest long-term and post-acute care dataset and a Marketplace of 400+ integrated partners, our platform serves over 30,000 provider organizations, making a real difference in millions of lives. We also reinvest a significant percentage of our revenue back into research and development, ensuring our employees have the resources to innovate and make a lasting impact. Recognized by Forbes as a top private cloud company and honored as one of Canada’s Most Admired Corporate Cultures, we offer flexibility, growth opportunities, and meaningful work. </p>\n<p>At PointClickCare, we empower our people to be the architects of a smarter healthcare future; one that is human-first and accelerated by AI to create meaningful and lasting change. Employees harness AI as a catalyst for creativity, productivity, and thoughtful decision-making. By integrating AI tools into our daily workflows, collaboration is enhanced, outcomes are improved, and every team member has the proficiency to maximize their impact. It all starts with our hiring practices where we uncover AI expertise that complements our mission, and we continue to invest in training and development to nurture innovation throughout the empl",
+   "pubDate": "2026-11-14T03:00:28+00:00",
+   "salaryMin": 115000,
+   "salaryMax": 130000,
+   "salaryCurrency": "CAD",
+   "salaryPeriod": "yearly"
+  },
+  {
+   "id": 155311,
+   "url": "https://jobicy.com/jobs/155311-senior-software-engineer-14",
+   "jobSlug": "155311-senior-software-engineer-14",
+   "jobTitle": "Senior Software Engineer",
+   "companyName": "RStudio",
+   "companyLogo": "https://jobicy.com/data/server-nyc0409/galaxy/mercury/2025/08/7c5f8854-221.jpg",
+   "jobIndustry": [
+    "Software Engineering"
+   ],
+   "jobType": [
+    "Full-Time"
+   ],
+   "jobGeo": "USA",
+   "jobLevel": "Senior",
+   "jobExcerpt": "About the role Data science is in a moment of reinvention: AI-generated code and agentic workflows are changing what it means to put analytical work into production. Posit’s mission is to empower people to conduct trustworthy data analysis for themselves, their organizations, and the world at large. Posit Team is the trusted on-premises platform at&hellip;",
+   "jobDescription": "<h3><strong>About the role</strong></h3>\n<p>Data science is in a moment of reinvention: AI-generated code and agentic workflows are changing what it means to put analytical work into production. Posit’s mission is to empower people to conduct trustworthy data analysis for themselves, their organizations, and the world at large. Posit Team is the trusted on-premises platform at the center: a place where data scientists and the organizations that rely on them can explore data, deploy applications and agents, expose and consume MCP servers, and do all of it with the visibility, accountability, and reproducibility that serious analytical work demands. </p>\n<p>We are seeking a skilled Senior Software Engineer to join our engineering team. In this role, you will bring a builder’s instinct to a team working at the intersection of data science, infrastructure, and AI. You will help us build new capabilities and features in our product suite, including things we haven’t yet imagined possible, and you will drive those changes forward into our customers’ hands.</p>\n<h3><strong>About you</strong></h3>\n<p>You are an enthusiastic generalist who thrives in the face of ambiguous requirements—an engineer who is just as good at starting things as you are at finishing them. Some qualities we value most:</p>\n<h3><strong>High agency</strong></h3>\n<p>You are driven. When something important feels daunting or underspecified, your first instinct is to prototype to clarify the value you can deliver, ",
+   "pubDate": "2026-11-14T03:00:22+00:00",
+   "salaryMin": 141800,
+   "salaryMax": 187110,
+   "salaryCurrency": "USD",
+   "salaryPeriod": "yearly"
+  },
+  {
+   "id": 155325,
+   "url": "https://jobicy.com/jobs/155325-senior-software-engineer-observability",
+   "jobSlug": "155325-senior-software-engineer-observability",
+   "jobTitle": "Senior Software Engineer, Observability",
+   "companyName": "NetBox Labs",
+   "companyLogo": "https://jobicy.com/data/server-nyc0409/galaxy/mercury/2025/06/df239a55-221.png",
+   "jobIndustry": [
+    "Software Engineering"
+   ],
+   "jobType": [
+    "Full-Time"
+   ],
+   "jobGeo": "LATAM,  USA",
+   "jobLevel": "Senior",
+   "jobExcerpt": "NetBox Labs is seeking a Software Engineer with 5+ years of experience to join our Observability Team. Observability is a key component of network automation, and critical to our company mission to make it easier to build and manage complex networks. This team is responsible for Network Discovery &amp; Reconciliation, Network Observability &amp; Monitoring, and&hellip;",
+   "jobDescription": "</p>\n<p>NetBox Labs is seeking a Software Engineer with 5+ years of experience to join our Observability Team. Observability is a key component of network automation, and critical to our company mission to make it easier to build and manage complex networks.</p>\n</p>\n<p>This team is responsible for Network Discovery &amp; Reconciliation, Network Observability &amp; Monitoring, and Agents &amp; Fleet Management. The team delivers both closed and open source software and owns projects such as <a href=\"https://github.com/orb-community/orb\" rel=\"nofollow ugc noopener\" target=\"_blank\"><u>Orb</u></a>, <a href=\"https://github.com/netboxlabs?q=diode\" rel=\"nofollow ugc noopener\" target=\"_blank\"><u>Diode</u></a> and <a href=\"https://github.com/orb-community/pktvisor\" rel=\"nofollow ugc noopener\" target=\"_blank\"><u>pktvisor</u></a>.</p>\n</p>\n<p><em>In this role you will bring:</em></p>\n<ul>\n<li>\n<p>Deep experience with idiomatic Go</p>\n</li>\n<li>\n<p>Experience with protobuf APIs (gRPC and Connect RPC), PostgreSQL (including migrations), Redis, and RabbitMQ</p>\n</li>\n<li>\n<p>Experience with multi-tenant services, OAuth2/OIDC, and event-driven systems, including at-least-once delivery and idempotent consumers</p>\n</li>\n<li>\n<p>Deep knowledge of observability and instrumentation, including OpenTelemetry</p>\n</li>\n<li>\n<p>A solid understanding of networking: devices, configuration, protocols, and layers</p>\n</li>\n<li>\n<p>The ability to use coding agents day to day: set the constraints, revie",
+   "pubDate": "2026-11-14T03:00:14+00:00",
+   "salaryMin": 85000,
+   "salaryMax": 95000,
+   "salaryCurrency": "USD",
+   "salaryPeriod": "yearly"
+  },
+  {
+   "id": 155313,
+   "url": "https://jobicy.com/jobs/155313-senior-staff-software-engineer-partner-integrations",
+   "jobSlug": "155313-senior-staff-software-engineer-partner-integrations",
+   "jobTitle": "Senior Staff Software Engineer, Partner Integrations",
+   "companyName": "Flex",
+   "companyLogo": "https://jobicy.com/data/server-nyc0409/galaxy/mercury/2025/06/7bfdefe3-221.jpeg",
+   "jobIndustry": [
+    "Software Engineering"
+   ],
+   "jobType": [
+    "Full-Time"
+   ],
+   "jobGeo": "Anywhere",
+   "jobLevel": "Senior",
+   "jobExcerpt": "Flex is a growth-stage, NYC headquartered FinTech company that is creating the best rent payment experience. It’s hard to believe that it’s 2026 and paying rent on time is expensive, inflexible, and difficult. We’re here to change that! Flex enables our users to pay rent throughout the month on a schedule that better fits their&hellip;",
+   "jobDescription": "<p>Flex is a growth-stage, NYC headquartered FinTech company that is creating the best rent payment experience. It’s hard to believe that it’s 2026 and paying rent on time is expensive, inflexible, and difficult. We’re here to change that! Flex enables our users to pay rent throughout the month on a schedule that better fits their finances and budget. Our mission is to empower as many renters as possible with flexibility over their most significant recurring expense. After deliberately keeping a stealth profile as we built up unprecedented investor support and an enthusiastic user base, we are looking for motivated individuals to help us keep our mission growing. Will you be a part of the team?</p>\n<p><strong>About Our Opportunity</strong></p>\n<p>Flex exists to make paying rent work the way real life actually works — smoothing out cash flow, helping renters avoid late fees, and letting them build credit instead of falling behind. As a Senior Staff Software Engineer, you'll oversee the technical roadmap for the team, working across APIs, SDKs, and Web experiences. You will work with teams across the organization including Engineering, Product, Design, Infrastructure, Sales, Partner and Customer Success to ensure that the technical strategy meets our goals. We expect you to be hands-on and execute work as an individual, and build products that allow for flexibility as we evolve our product offerings.</p>\n<p><strong>About Our Team!</strong></p>\n<p>We have some really exciting te",
+   "pubDate": "2026-11-14T03:00:10+00:00",
+   "salaryMin": 204000,
+   "salaryMax": 300000,
+   "salaryCurrency": "USD",
+   "salaryPeriod": "yearly"
+  },
+  {
+   "id": 155302,
+   "url": "https://jobicy.com/jobs/155302-senior-software-engineering-manager",
+   "jobSlug": "155302-senior-software-engineering-manager",
+   "jobTitle": "Senior Software Engineering Manager",
+   "companyName": "Fanatics",
+   "companyLogo": "https://jobicy.com/data/server-nyc0409/galaxy/mercury/2025/08/800c61bf-221.png",
+   "jobIndustry": [
+    "Software Engineering"
+   ],
+   "jobType": [
+    "Full-Time"
+   ],
+   "jobGeo": "USA",
+   "jobLevel": "Director",
+   "jobExcerpt": "About Us Fanatics is building a leading global digital sports platform. We ignite the passions of global sports fans and maximize the presence and reach for our hundreds of sports partners globally by offering products and services across Fanatics Commerce, Fanatics Collectibles, and Fanatics Betting &amp; Gaming, allowing sports fans to Buy, Collect, and Bet.&hellip;",
+   "jobDescription": "<h3>About Us</h3>\n<p>Fanatics is building a leading global digital sports platform. We ignite the passions of global sports fans and maximize the presence and reach for our hundreds of sports partners globally by offering products and services across Fanatics Commerce, Fanatics Collectibles, and Fanatics Betting &amp; Gaming, allowing sports fans to Buy, Collect, and Bet. Through the Fanatics platform, sports fans can buy licensed fan gear, jerseys, lifestyle and streetwear products, headwear, and hardgoods; collect physical and digital trading cards, sports memorabilia, and other digital assets; and bet as the company builds its Sportsbook and iGaming platform. Fanatics has an established database of over 100 million global sports fans; a global partner network with approximately 900 sports properties, including major national and international professional sports leagues, players associations, teams, colleges, college conferences and retail partners, 2,500 athletes and celebrities, and 200 exclusive athletes; and over 2,000 retail locations, including its Lids retail stores. Our more than 22,000 employees are committed to relentlessly enhancing the fan experience and delighting sports fans globally. </p>\n<p><strong>Overview</strong>: </p>\n<p>As a Senior Engineering Manager at Fanatics, you will be a technical leader with the ability to grow and scale engineering teams that can deliver business results and ship high-quality software for customer-facing products and internal ",
+   "pubDate": "2026-11-14T03:00:09+00:00",
+   "salaryMin": 163000,
+   "salaryMax": 265000,
+   "salaryCurrency": "USD",
+   "salaryPeriod": "yearly"
+  }
+ ],
+ "statusCode": 200,
+ "success": true
+}

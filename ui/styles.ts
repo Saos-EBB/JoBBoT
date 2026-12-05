@@ -2,17 +2,24 @@ export const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Serif:ital,wght@0,400;0,600;1,400&display=swap');
 
 .jb *, .jb *::before, .jb *::after { box-sizing: border-box; }
-.jb {
+/* Farben und Schriften auch für den Tschobbo-Chat, der per Portal am <body> hängt
+   (sonst läge Tschobbo, ebenfalls am <body>, über dem Chat). */
+.jb, .chatroot {
   --ink:#0E1116; --slate:#141821; --panel:#1B212B; --raised:#222A36;
   --line:#2A323F; --line-soft:#212936;
   --text:#E6EAF0; --muted:#8A94A6; --dim:#5E6878;
   --paper:#F3F2EE; --paper-ink:#191C22; --paper-line:#DAD8D1;
-  --err:#E5484D; --ok:#35D0A5;
+  --err:#E5484D; --ok:#35D0A5; --neu-gelb:#F5C518;
   --fit-matched:#5B8CFF; --fit-offstack:#E8B04B; --fit-brutal:#E8622A;
   --sans:'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
   --mono:'IBM Plex Mono', ui-monospace, 'SF Mono', monospace;
   --serif:'IBM Plex Serif', Georgia, serif;
-
+}
+.chatroot { font-family:var(--sans); font-size:13px; line-height:1.45; color:var(--text); color-scheme:dark; -webkit-font-smoothing:antialiased; }
+.chatroot *, .chatroot *::before, .chatroot *::after { box-sizing:border-box; }
+.chatroot button { font:inherit; color:inherit; background:none; border:none; cursor:pointer; }
+.chatroot :focus-visible { outline:2px solid #6EA8FF; outline-offset:1px; border-radius:3px; }
+.jb {
   position:fixed; inset:0;
   /* Band B: stetig statt in Stufen. Die alte 1180er-Stufe (236/372 -> 208/320) sprang
      sichtbar, und bei 1024px blieben der Detailspalte nur 496px — schmaler als das
@@ -117,7 +124,9 @@ export const CSS = `
 .modetoggle { display:flex; gap:6px; padding:10px 0; }
 .jb .modebtn { padding:5px 14px; border-radius:6px; border:1px solid var(--line); color:var(--muted); font-size:12.5px; }
 .jb .modebtn:hover { border-color:var(--dim); color:var(--text); }
-.jb .modebtn--on { background:var(--text); color:var(--ink); border-color:var(--text); font-weight:600; }
+/* :hover mit dazu: ".modebtn:hover" ist spezifischer als ".modebtn--on" — ohne das
+   stand auf dem gerade geklickten (noch überfahrenen) Knopf weiße Schrift auf Weiß. */
+.jb .modebtn--on, .jb .modebtn--on:hover { background:var(--text); color:var(--ink); border-color:var(--text); font-weight:600; }
 
 .sb__keys { padding:14px 16px; border-top:1px solid var(--line-soft); display:flex; flex-direction:column; gap:5px; }
 /* Unterer Teil der Seitenleiste (Pipeline + Tastatur-Hinweise + Tschobbo-Schalter):
@@ -281,6 +290,47 @@ export const CSS = `
 
 .dt__body { flex:1; min-height:0; overflow-y:auto; padding:22px 24px; }
 
+/* ---------- Postfach ---------- */
+.pf { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--ink); grid-column:span 2; }
+.pf__head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+.pf__reiter { display:flex; flex-wrap:wrap; gap:6px; }
+.pf__reiter .chip { display:flex; align-items:center; gap:6px; }
+.pf__n { font-family:var(--mono); font-size:10.5px; color:var(--dim); }
+.pf__neu { display:inline-flex; align-items:center; gap:4px; font-size:10.5px; color:var(--neu-gelb); }
+.pf__punkt { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--neu-gelb); flex:none; }
+.pf__steuer { display:flex; gap:8px; align-items:center; }
+.pf__steuer select { background:var(--panel); border:1px solid var(--line); border-radius:5px; color:var(--text); font:inherit; font-size:12.5px; padding:5px 8px; }
+.pf__body { flex:1; min-height:0; display:grid; grid-template-columns:minmax(260px, 380px) minmax(0, 1fr); }
+.pf__liste { list-style:none; margin:0; padding:0; overflow-y:auto; border-right:1px solid var(--line-soft); }
+.pf__leer { padding:18px 20px; color:var(--dim); font-size:12.5px; }
+.pf__zeile { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 10px; width:100%; text-align:left; padding:10px 16px; border-bottom:1px solid var(--line-soft); color:var(--muted); }
+.pf__zeile:hover { background:var(--slate); }
+.pf__zeile--on { background:var(--raised); }
+.pf__zeile--neu .pf__von, .pf__zeile--neu .pf__betreff { color:var(--text); font-weight:600; }
+.pf__von { display:flex; align-items:center; gap:6px; min-width:0; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pf__typ { font-family:var(--mono); font-size:11px; color:var(--dim); flex:none; }
+.pf__tag { border-bottom:1px solid var(--line-soft); }
+.pf__taghead { position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; gap:10px; padding:8px 16px; background:var(--panel); border-bottom:1px solid var(--line-soft); }
+.pf__tagname { font-size:11.5px; font-weight:600; color:var(--text); }
+.pf__tagzahl { font-family:var(--mono); font-size:10.5px; color:var(--dim); text-align:right; }
+.pf__tagliste { list-style:none; margin:0; padding:0; }
+.pf__datum { font-family:var(--mono); font-size:10.5px; color:var(--dim); }
+.pf__betreff { grid-column:1 / -1; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pf__job { grid-column:1 / -1; font-size:11px; color:var(--fit-matched); }
+.pf__job--keine { color:var(--dim); }
+.pf__job--absage { color:var(--err); }
+.pf__job--positiv { color:var(--ok); font-weight:600; }
+.pf__detail { display:flex; flex-direction:column; min-height:0; overflow-y:auto; padding:20px 24px; gap:16px; }
+.pf__kopf { display:flex; flex-direction:column; gap:6px; }
+.pf__meta { font-family:var(--mono); font-size:11px; color:var(--dim); overflow-wrap:anywhere; }
+.pf__jobbtn { align-self:flex-start; padding-left:0; color:var(--fit-matched); }
+.pf__text { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:1.65; color:var(--muted); max-width:760px; }
+.pf__antwort { display:flex; flex-direction:column; gap:8px; max-width:760px; border-top:1px solid var(--line-soft); padding-top:14px; }
+.pf__an { font-size:11.5px; color:var(--dim); }
+.pf__antwort textarea { background:var(--panel); border:1px solid var(--line); border-radius:6px; color:var(--text); font:inherit; font-size:13.5px; line-height:1.6; padding:10px 12px; resize:vertical; }
+.pf__aktionen { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:flex-end; }
+.pf__zitat { margin-right:auto; display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+
 /* ---------- Anhang ---------- */
 .att { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--ink); grid-column:span 2; }
 .dropzone {
@@ -362,6 +412,7 @@ export const CSS = `
    dieselbe Farbe für "hat geantwortet" in der Job-Liste nutzt). */
 .cal { display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--ink); grid-column:span 2; }
 .cal__head-row { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; }
+.cal__head-row .btn { white-space: nowrap; flex: none; }
 .cal__legende { display:flex; gap:14px; margin-top:8px; font-size:11px; color:var(--dim); }
 .cal__legende > span { display:flex; align-items:center; gap:5px; }
 .cal__body { flex:1; min-height:0; overflow-y:auto; padding:22px 24px; display:flex; flex-direction:column; gap:28px; }
@@ -397,6 +448,12 @@ export const CSS = `
   white-space:nowrap;
 }
 
+.sendlock { position:fixed; inset:0; z-index:90; background:rgba(0,0,0,.6); display:flex; align-items:center; justify-content:center; padding:16px; }
+.sendlock__box { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:28px 32px; max-width:420px; width:100%; display:flex; flex-direction:column; align-items:center; gap:12px; text-align:center; }
+.sendlock__spin { width:42px; height:42px; border-radius:50%; border:4px solid var(--line); border-top-color:var(--err); animation:sendlock-spin .9s linear infinite; }
+@keyframes sendlock-spin { to { transform:rotate(360deg); } }
+.sendlock__titel { font-weight:600; font-size:15px; }
+.sendlock__detail { font-size:12px; color:var(--dim); line-height:1.4; min-height:2.8em; }
 .cal__overlay { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:70; display:flex; align-items:center; justify-content:center; }
 .cal__popup { width:380px; max-height:70vh; display:flex; flex-direction:column; background:var(--panel); border:1px solid var(--line); border-radius:8px; box-shadow:0 20px 60px rgba(0,0,0,.6); }
 .cal__popup-head { padding:14px 18px; border-bottom:1px solid var(--line-soft); font-weight:600; font-size:13.5px; text-transform:capitalize; }
@@ -513,7 +570,9 @@ export const CSS = `
   /* Die Pipeline-Ansichten sind für zwei Spalten gebaut. Im Ein-Spalten-Raster erzeugt
      span 2 eine implizite zweite Spalte — heute 0px breit und damit harmlos, aber sie
      sitzen dort aus Versehen richtig statt aus Absicht. */
-  .att, .cal { grid-column:1 / -1; }
+  .att, .cal, .pf { grid-column:1 / -1; }
+  .pf__body { grid-template-columns:1fr; grid-auto-rows:minmax(0, 40%) minmax(0, 1fr); }
+  .pf__liste { border-right:none; border-bottom:1px solid var(--line-soft); }
 
   /* Trefferflächen: 13px-Zeilen und ein 13px-Kästchen sind für den Daumen zu klein. */
   .fld { min-height:44px; }
@@ -593,4 +652,88 @@ export const CSS = `
   .dt__head > * { max-width:1100px; }
 }
 
+
+/* ---------- Tschobbo-Chat (ui/components/chat.tsx) ---------- */
+/* Über Tschobbo selbst (z-index 40/41), unter Overlays wie Kalender-Popup (70). */
+.chatfab { position:fixed; right:20px; bottom:20px; z-index:65; display:flex; align-items:center; gap:8px;
+  padding:6px 14px 6px 6px; border-radius:999px; border:1px solid var(--line); background:var(--panel);
+  color:var(--text); font-weight:600; box-shadow:0 8px 24px rgba(0,0,0,.45); }
+.chatfab:hover { border-color:#8E5BD6; }
+.chatfab img { width:30px; height:30px; }
+.chat { position:fixed; right:20px; bottom:20px; z-index:65; width:min(400px, calc(100vw - 40px)); height:min(600px, calc(100vh - 40px));
+  display:flex; flex-direction:column; background:var(--slate); border:1px solid var(--line); border-radius:12px;
+  box-shadow:0 16px 48px rgba(0,0,0,.55); overflow:hidden; }
+.chat--voll { inset:20px; width:auto; height:auto; }
+.chat--voll .chat__liste, .chat--voll .chat__fuss { width:100%; max-width:820px; margin-inline:auto; }
+.chat__kopf { display:flex; align-items:center; gap:8px; padding:8px 10px 8px 12px; border-bottom:1px solid var(--line-soft); }
+.chat__kopf img { width:26px; height:26px; }
+.chat__name { font-weight:600; flex:1; }
+.chat__icon { padding:5px; border-radius:5px; color:var(--muted); display:grid; place-items:center; }
+.chat__icon:hover { background:var(--raised); color:var(--text); }
+.chat__icon:disabled { opacity:.35; cursor:default; background:none; }
+.chat__icon svg { width:15px; height:15px; }
+.chat__status { padding:6px 12px; font-size:12px; color:#E8B04B; background:rgba(232,176,75,.08); border-bottom:1px solid var(--line-soft); }
+.chat__liste { flex:1; min-height:0; overflow-y:auto; padding:14px 12px; display:flex; flex-direction:column; gap:10px; }
+.chat__msg { max-width:88%; padding:8px 11px; border-radius:10px; display:flex; flex-direction:column; gap:6px; overflow-wrap:anywhere; }
+.chat__msg p { margin:0; }
+.chat__msg--du { align-self:flex-end; background:#3A2A55; border:1px solid #5B3E8A; }
+.chat__msg--tschobbo { align-self:flex-start; background:var(--panel); border:1px solid var(--line-soft); }
+.chat__msg--fehler { align-self:flex-start; background:rgba(229,72,77,.12); border:1px solid rgba(229,72,77,.4); }
+.chat__leise { color:var(--muted); font-size:12px; }
+.chat__denkt { color:var(--muted); font-style:italic; }
+.chat__step { display:flex; align-items:center; gap:5px; font-family:var(--mono); font-size:11px; color:var(--dim); }
+.chat__step svg { width:11px; height:11px; }
+.chat__step--fehler { color:var(--err); }
+.chat__vorschlag { border:1px solid var(--line); border-left:3px solid #E8B04B; border-radius:8px; padding:8px 10px; display:flex; flex-direction:column; gap:6px; background:var(--slate); }
+.chat__vorschlag--aussen { border-left-color:var(--err); }
+.chat__vorschlag-kopf { font-family:var(--mono); font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+.chat__vorschlag-text { font-weight:500; }
+.chat__vorschlag-knoepfe { display:flex; gap:6px; }
+.chat__vorschlag-ergebnis { font-size:12px; color:var(--ok); overflow-wrap:anywhere; }
+.chat__vorschlag-ergebnis--err { color:var(--err); }
+.chat__vorschlag-ergebnis a { color:#C08CF5; }
+.chat__fuss { display:flex; gap:8px; padding:10px; border-top:1px solid var(--line-soft); }
+.chat__fuss textarea { flex:1; min-width:0; resize:none; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font:inherit; }
+.chat__fuss textarea:focus { outline:none; border-color:#8E5BD6; }
+.chat__send { align-self:stretch; width:38px; border-radius:8px; background:#7A2FC0 !important; color:#fff; display:grid; place-items:center; }
+.chat__send:disabled { opacity:.4; cursor:default; }
+.chat__send svg { width:15px; height:15px; }
+@media (max-width:1023px) { .chat { right:8px; bottom:8px; width:calc(100vw - 16px); height:calc(100vh - 72px); } .chat--voll { inset:56px 8px 8px; } .chatfab { right:12px; bottom:12px; } }
+
+/* ---------- Werkzeugkiste beim Modellwechsel (ui/components/werkzeugkiste.tsx) ---------- */
+.kiste { display:flex; align-items:center; gap:14px; padding:10px 14px; border-bottom:1px solid var(--line-soft); background:rgba(122,47,192,.08); }
+.kiste__buehne { position:relative; width:120px; height:112px; flex:none; }
+/* Ebenen: Tschobbo hinten, Werkzeuge davor, Kistenwand ganz vorne. */
+.kiste__tschobbo { position:absolute; left:28px; top:6px; width:64px; height:64px; z-index:1;
+  background:url(/tschobbo-sheet.png) 0 -128px / 384px 256px no-repeat; }
+.kiste__box { position:absolute; left:0; bottom:0; width:120px; height:56px; z-index:3; overflow:visible; }
+.kiste__werkzeuge { position:absolute; inset:0; z-index:2; }
+.kiste__werkzeug { position:absolute; left:46px; top:64px; width:28px; height:28px; opacity:0; }
+.kiste__werkzeug svg { width:100%; height:100%; display:block; }
+.kiste__werkzeug--1 { --x:-36px; --r:-14deg; }
+.kiste__werkzeug--2 { --x:-12px; --r:-4deg; }
+.kiste__werkzeug--3 { --x:14px; --r:8deg; }
+.kiste__werkzeug--4 { --x:38px; --r:16deg; }
+.kiste__text { color:#E8B04B; font-size:12px; line-height:1.4; }
+@media (prefers-reduced-motion:no-preference) {
+  .kiste__tschobbo { animation:kiste-frames .8s steps(6) infinite, kiste-kramen 1.6s ease-in-out infinite; }
+  .kiste__werkzeug { animation:kiste-raus 6s ease-out infinite; }
+  /* Nach der Kurzform, die setzt animation-delay sonst auf 0 zurück. */
+  .kiste__werkzeug--2 { animation-delay:1.5s; }
+  .kiste__werkzeug--3 { animation-delay:3s; }
+  .kiste__werkzeug--4 { animation-delay:4.5s; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .kiste__werkzeug--1 { opacity:1; transform:translate(var(--x), -56px) rotate(var(--r)); }
+}
+@keyframes kiste-frames { from { background-position-x:0; } to { background-position-x:-384px; } }
+/* Taucht in die Kiste ab und wieder auf: Kramen. */
+@keyframes kiste-kramen { 0%, 100% { transform:translateY(0) rotate(-5deg); } 50% { transform:translateY(12px) rotate(5deg); } }
+/* Werkzeug steigt hinter der Kistenwand auf, wird kurz hochgehalten, verschwindet. */
+@keyframes kiste-raus {
+  0% { opacity:1; transform:translate(0, 0) rotate(0); }
+  18% { transform:translate(var(--x), -62px) rotate(var(--r)) scale(1.15); }
+  26% { opacity:1; transform:translate(var(--x), -56px) rotate(var(--r)); }
+  32%, 100% { opacity:0; transform:translate(var(--x), -56px) rotate(var(--r)); }
+}
 `;

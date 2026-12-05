@@ -45,6 +45,8 @@ const THROW_FRAME_MS = 1000 / 12; // Auftrag: "Throw-Ticker: 12 fps"
 const THROW_STAGGER_MS = 120; // Auftrag: Wurf-Frequenz bei mehreren Jobs
 
 const STORAGE_KEY = 'tschobbo.enabled';
+// Chat: so lange leuchtet die Stelle und bleibt Tschobbo dort, bevor er zurückdriftet.
+const GLOW_MS = 2400;
 
 // Macht die Scrape-Quadrate unsichtbar (Klumpen übernehmen die Anzeige), ohne
 // LoadGrids Layout/Pop-Timing anzufassen — Quadrate bleiben im Fluss (Tschobbo
@@ -74,7 +76,13 @@ const TSCHOBBO_CSS = `
   visibility:hidden; pointer-events:none;
   width:${BLOB_FRAME}px; height:${BLOB_FRAME}px; border-radius:0;
   animation:none; opacity:1; transform:none;
-}`;
+}
+/* Chat: die Stelle in der Seitenleiste, an der Tschobbo gerade arbeitet (tschobbo:arbeitet). */
+@keyframes tschobbo-glow {
+  0%, 100% { box-shadow:0 0 0 0 rgba(160,90,230,0); background-color:transparent; }
+  30%, 70% { box-shadow:0 0 0 2px rgba(160,90,230,.85), 0 0 18px rgba(160,90,230,.55); background-color:rgba(160,90,230,.14); }
+}
+.tschobbo-glow { animation:tschobbo-glow ${GLOW_MS}ms ease-in-out; border-radius:6px; }`;
 
 function rand(min, max) { return min + Math.random() * (max - min); }
 
@@ -111,7 +119,7 @@ function setFrame(body, view, frame) {
 function mountToggle(toggle, versuch = 0) {
   // Im angedockten unteren Teil der Leiste (.sb__dock): der bleibt ohnehin sichtbar, der
   // Schalter steht dort als letzte Zeile statt als sticky Overlay ueber den Pipeline-
-  // Knoepfen (das verdeckte den obersten).
+  // Knoepfen (das verdeckte den obersten roten Knopf).
   const dock = document.querySelector('.sb__dock');
   if (dock) {
     toggle.style.position = 'static';
@@ -455,13 +463,47 @@ export function initTschobbo() {
     }
   }
 
+  // Chat (ui/hooks/chat.ts): ein Werkzeug lief an einer Stelle der Seitenleiste. Die Stelle
+  // leuchtet immer; ist Tschobbo an und gerade frei (kein Scrape, keine Anfahrt), fliegt
+  // er daneben, hüpft kurz und driftet danach wieder wie gewohnt.
+  function onArbeitet(e) {
+    const el = document.querySelector(`[data-tschobbo-ziel="${e.detail?.ziel}"]`);
+    if (!el) return;
+    el.classList.remove('tschobbo-glow');
+    void el.offsetWidth; // Animation neu starten, falls dieselbe Stelle schnell wieder dran ist
+    el.classList.add('tschobbo-glow');
+    // Eigener Timeout, nicht in `timers`: clearTimers() gleich darunter würde ihn sonst wegräumen.
+    setTimeout(() => el.classList.remove('tschobbo-glow'), GLOW_MS);
+    if (!enabledState || session.active || busy) return;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0) return; // Seitenleiste eingeklappt (Schublade zu)
+    clearTimers();
+    busy = true;
+    startFrameLoop('side');
+    const x = Math.min(r.right + 8, innerWidth - DISPLAY - 8);
+    const y = Math.max(8, Math.min(r.top + r.height / 2 - DISPLAY / 2, innerHeight - DISPLAY - 8));
+    place(x, y, PARK_TRAVEL_MS);
+    timers.push(setTimeout(() => {
+      startFrameLoop('front');
+      root.animate(
+        [{ transform: 'translateY(0)' }, { transform: 'translateY(-10px)' }, { transform: 'translateY(0)' }],
+        { duration: HOP_MS * 2, easing: 'ease-out' }
+      );
+    }, PARK_TRAVEL_MS));
+    timers.push(setTimeout(() => { busy = false; startIdle(); }, PARK_TRAVEL_MS + GLOW_MS));
+  }
+
   window.addEventListener('tschobbo:unit', onGridUnit);
   window.addEventListener('tschobbo:replay', onReplay);
   window.addEventListener('tschobbo:view', onViewChange);
   window.addEventListener('tschobbo:scrape-done', onScrapeDone);
+  window.addEventListener('tschobbo:arbeitet', onArbeitet);
 
+  // Auch für die React-UI: die zeigt das Scrape-Grid nur, wenn Tschobbo aus ist
+  // (sonst wirft er dort Klumpen statt Quadrate).
   function setToggleLabel(on) {
     toggle.textContent = on ? 'Tschobbo: an' : 'Tschobbo: aus';
+    window.dispatchEvent(new CustomEvent('tschobbo:enabled', { detail: { on } }));
   }
 
   function enable() {
@@ -512,6 +554,7 @@ export function initTschobbo() {
       window.removeEventListener('tschobbo:replay', onReplay);
       window.removeEventListener('tschobbo:view', onViewChange);
       window.removeEventListener('tschobbo:scrape-done', onScrapeDone);
+      window.removeEventListener('tschobbo:arbeitet', onArbeitet);
       root.remove();
       toggle.remove();
       style.remove();

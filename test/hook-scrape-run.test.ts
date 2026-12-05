@@ -152,8 +152,35 @@ test('runScrapeNow: postet die ausgewählten Quellen, ruft wake(), räumt scrape
   await act(async () => { await result.current.runScrapeNow(); });
 
   assert.deepEqual((scrapeBody as { sources: string[] }).sources.sort(), ['ams', 'karriere']);
+  assert.equal((scrapeBody as { bereich: string }).bereich, 'alle');
   assert.equal(woke, true);
   assert.equal(result.current.scrapeStarting, false);
   assert.deepEqual(result.current.scrapeSections, []);
+  unmount();
+});
+
+test('Bereichswechsel lädt die Portalliste für diesen Bereich und geht mit in den POST', async (t) => {
+  t.after(withFakeEventSource());
+  const urls: string[] = [];
+  let scrapeBody: { sources: string[]; bereich: string } | null = null;
+  t.after(withFetch((async (url: string, init?: RequestInit) => {
+    urls.push(url);
+    if (url === '/api/scrape') { scrapeBody = JSON.parse(init!.body as string); return { status: 200 } as Response; }
+    return { json: async () => (url.endsWith('=remote') ? ['himalayas'] : ['karriere', 'himalayas']) } as Response;
+  }) as typeof fetch));
+
+  const { result, unmount } = renderHook(
+    ({ status }) => useScrapeRun(status, () => {}, () => {}, () => {}, viewRef('scrape')),
+    { status: null as ScrapeStatus | null },
+  );
+  await act(async () => { await flushAsync(); });
+  assert.deepEqual(urls, ['/api/scrape/sources?bereich=alle']);
+
+  await act(async () => { result.current.setScrapeBereich('remote'); await flushAsync(); });
+  assert.equal(urls.at(-1), '/api/scrape/sources?bereich=remote');
+  assert.deepEqual([...result.current.selectedSources], ['himalayas']);
+
+  await act(async () => { await result.current.runScrapeNow(); });
+  assert.deepEqual(scrapeBody, { sources: ['himalayas'], bereich: 'remote' });
   unmount();
 });

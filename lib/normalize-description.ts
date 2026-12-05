@@ -13,7 +13,7 @@ const NAMED_ENTITIES: Record<string, string> = {
 
 // Genau EIN Durchlauf über den Text — .replace() scannt seine eigene Ausgabe nicht
 // erneut, "&amp;amp;" wird also zu "&amp;" (ein Level entschärft) statt zu "&".
-function decodeEntitiesOnce(text: string): string {
+export function decodeEntitiesOnce(text: string): string {
   return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (match, code: string) => {
     if (code[0] === '#') {
       const isHex = code[1]?.toLowerCase() === 'x';

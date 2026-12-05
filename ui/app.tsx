@@ -25,6 +25,8 @@ import {
   Calendar,
   Menu,
   Archive,
+  Zap,
+  Inbox,
 } from 'lucide-react';
 import type { Job, Fit } from '../scrapers/interface.ts';
 import { FOLDER_IDS, inFolder, type FolderId } from '../lib/folders.ts';
@@ -32,6 +34,8 @@ import { FOLLOW_UP_DAYS, dueFollowUps, daysSinceLastContact } from '../lib/follo
 import { CSS } from './styles.ts';
 import { type LoadGridSection, LoadGridPanel } from './components/grid.tsx';
 import { AnschreibenListe } from './components/anschreiben-liste.tsx';
+import { ChatWidget } from './components/chat.tsx';
+import { PostfachView } from './components/postfach.tsx';
 import { type CalendarEvent, CalendarView, CAL_TYPES, CAL_COLOR } from './components/calendar.tsx';
 import { UMKREIS_GRUPPEN, istLandesbegriff, ChipListe, PortalBlock, RohAnsicht, useSettingsConfig } from './components/settings.tsx';
 import { useAttachment } from './hooks/attachment.ts';
@@ -45,8 +49,14 @@ import { useJobEdits } from './hooks/job-edits.ts';
 import { useJobMutations } from './hooks/job-mutations.ts';
 import { useScrapeRun } from './hooks/scrape-run.ts';
 import { useFilterRun } from './hooks/filter-run.ts';
+import { useFilterStreit } from './hooks/filter-streit.ts';
 import { useAnschreibenRun } from './hooks/anschreiben-run.ts';
 import { useMailSync } from './hooks/mail-sync.ts';
+import { useOfflineCheck } from './hooks/offline-check.ts';
+import { useAutoRun, parseAnzahl, KNOEPFE, MAIL_WAHL } from './hooks/auto-run.ts';
+import { BEREICH_LABEL, BEREICH_WAHLEN, bereichZaehlung } from './bereich.ts';
+import { bekannterBereich } from '../lib/bereich-wahl.ts';
+import type { MailWahl } from '../lib/auto-entwurf.ts';
 
 // /api/jobs joint das Anschreiben serverseitig dazu (siehe scripts/ui-server.ts) —
 // es lebt in data/anschreiben/{slug}.md, nicht im Job-JSON. Deshalb ist `brief` hier
@@ -167,7 +177,7 @@ const FOLDER_LABEL: Record<string, string> = Object.fromEntries(
 const VIEW_LABEL: Partial<Record<string, string>> = {
   attachment: 'Anhang', cc: 'CC', calendar: 'Kalender', scrape: 'Scrape',
   filter: 'Filter', duplicates: 'Duplikate', anschreiben: 'Anschreiben', nachfass: 'Nachfassen',
-  suche: 'Suche',
+  suche: 'Suche', postfach: 'Postfach',
 };
 
 const EMPTY_COPY: Record<FolderId, string> = {
@@ -213,7 +223,7 @@ export default function JobbotUI() {
   const drawerRef = useRef<HTMLElement>(null);
   // 'attachment'/'scrape'/'filter' sind keine Ordner (kein FolderId, kein Job-Filter)
   // — eigene, simple UI-Modi, die Liste+Detail durch eine Vollbild-Ansicht ersetzen.
-  const [view, setView] = useState<'jobs' | 'attachment' | 'cc' | 'scrape' | 'filter' | 'duplicates' | 'anschreiben' | 'calendar' | 'nachfass' | 'suche'>('jobs');
+  const [view, setView] = useState<'jobs' | 'attachment' | 'cc' | 'scrape' | 'filter' | 'duplicates' | 'anschreiben' | 'calendar' | 'nachfass' | 'suche' | 'postfach'>('jobs');
   const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
 
   // Sidebar-Ordner mit frisch generierten Anschreiben, die noch nicht angesehen wurden —
@@ -271,18 +281,40 @@ export default function JobbotUI() {
 
   const { scrapeStatus, filterStatus, anschreibenStatus, wake: pollRunsNow } = useRunStatusPoll();
   const {
-    scrapeSources, selectedSources, setSelectedSources,
+    scrapeSources, selectedSources, setSelectedSources, scrapeBereich, setScrapeBereich,
     scrapeStarting, scrapeSections, setScrapeSections, runScrapeNow,
   } = useScrapeRun(scrapeStatus, pollRunsNow, say, refetchJobs, viewRef);
   const {
-    filterMode, setFilterMode, filterScope, setFilterScope,
+    filterMode, setFilterMode, filterScope, setFilterScope, filterBereich, setFilterBereich,
     filterStarting, filterSections, setFilterSections, runFilterNow,
   } = useFilterRun(filterStatus, pollRunsNow, say, refetchJobs);
+  const [filterTab, setFilterTab] = useState<'filtern' | 'streit'>('filtern');
+  const { streitfaelle, entscheideStreit } = useFilterStreit(view === 'filter' && filterTab === 'streit', say, refetchJobs);
   const {
-    anschreibenFits, setAnschreibenFits, anschreibenLimit, setAnschreibenLimit,
+    anschreibenFits, setAnschreibenFits, anschreibenLimit, setAnschreibenLimit, anschreibenBereich, setAnschreibenBereich,
     anschreibenStarting, anschreibenSections, setAnschreibenSections,
     runAnschreibenNow, stopAnschreibenNow,
   } = useAnschreibenRun(anschreibenStatus, pollRunsNow, say, refetchJobs, refreshJob, setHighlightFolders, () => setSelectedJobIds(new Set()));
+  // Anzahl pro rotem Knopf (Modus → Eingabe); ohne Eintrag gilt der Default des Knopfs.
+  const [anzahlText, setAnzahlText] = useState<Record<string, string>>({});
+  const [mailWahl, setMailWahl] = useState<MailWahl>('mit');
+  const { autoStatus, startAuto, stopAuto } = useAutoRun(say, refetchJobs, setHighlightFolders);
+  // Pipeline-Sperre (scripts/routes/pipeline-lock.ts): Auto-Entwurf und Einzel-Läufe
+  // schließen sich aus — hier nur fürs Ausgrauen, der Server prüft selbst.
+  const autoLaeuft = autoStatus?.status === 'running';
+  const sendLaeuft = autoLaeuft && autoStatus.weg === 'senden';
+  const einzelLaeuft = [scrapeStatus, filterStatus, anschreibenStatus].some(st => st?.status === 'running');
+
+  // Tschobbo an/aus (ui/tschobbo.js, localStorage "tschobbo.enabled"): an → er wirft im
+  // Scrape-Grid Klumpen und die Quadrate bleiben unsichtbar (ghost); aus → Quadrate.
+  const [tschobboAn, setTschobboAn] = useState(() => {
+    try { return (localStorage.getItem('tschobbo.enabled') ?? 'true') === 'true'; } catch { return true; }
+  });
+  useEffect(() => {
+    const onEnabled = (e: Event) => setTschobboAn((e as CustomEvent<{ on: boolean }>).detail.on);
+    window.addEventListener('tschobbo:enabled', onEnabled);
+    return () => window.removeEventListener('tschobbo:enabled', onEnabled);
+  }, []);
 
   // Tschobbo-Hook Teil 2 (ui/tschobbo.js): Die geworfenen Klumpen hängen an
   // <body>, nicht im React-Baum — ohne dieses Event blieben sie beim Wechsel auf
@@ -307,6 +339,7 @@ export default function JobbotUI() {
     ambiguousReplies, assignReply,
     fetchReplies, syncGmail, runFollowUps, createDraft, sendingIds,
   } = useMailSync(say, refetchJobs, setCalendarEvents, patch, setDetailOpen);
+  const onlineCheck = useOfflineCheck(say, refetchJobs);
 
   const {
     folder, setFolder, fit, setFit, q, setQ,
@@ -322,6 +355,19 @@ export default function JobbotUI() {
 
   // Server-schreibende Status-/Fit-Aktionen (move/saveFit/regenerate/runBulk) — der
   // eigene Hook gibt ihnen dieselbe Locality und Testbarkeit wie den übrigen Aktionen.
+  // Formular-Panel (userscript/jobbot-formular.user.js): Inserat öffnen und den Job am
+  // Server als aktiv setzen, damit das Panel ihn ohne Suche anzeigt. Erst öffnen, dann
+  // fetch — nach einem await blockt der Browser das neue Fenster als Popup.
+  const formularOeffnen = (job: Job) => {
+    window.open(job.url, '_blank');
+    fetch('/api/formular/aktiv', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Jobbot-Formular': '1' },
+      body: JSON.stringify({ id: job.id }),
+    }).then(r => say(r.ok ? `Formular-Panel: ${job.company}` : 'Aktiver Job nicht gesetzt', r.ok ? 'ok' : 'err'))
+      .catch(() => say('Aktiver Job nicht gesetzt', 'err'));
+  };
+
   const { move, saveFit, regenerate, runBulk } = useJobMutations({
     jobs, selectedJobIds, say, patch, setJobs, setSelectedJobIds, setDetailOpen,
     runAnschreiben: runAnschreibenNow,
@@ -415,12 +461,21 @@ export default function JobbotUI() {
     ? Math.round(((anschreibenStatus.current.i + 1) / anschreibenStatus.current.total) * 100)
     : 0;
 
+  // Filter-Ansicht: Jobs im Scope (neu bzw. alle) nach gewähltem Bereich gezählt.
+  const filterZaehlung = bereichZaehlung(jobs.filter(j => filterScope === 'all' || j.status === 'new'), filterBereich);
+
   // Spiegelt scripts/run-anschreiben.ts: status "triaged" + fit aus den angehakten
   // Kästchen, optional per Limit gekappt (gleiche Reihenfolge wie die Jobs-Liste,
   // kein eigenes Sortierkriterium).
-  const anschreibenEligible = jobs.filter(j => j.status === 'triaged' && j.fit != null && anschreibenFits.has(j.fit));
+  // Bereich (lib/bereich-wahl.ts): sicher Unpassende fallen hier raus; noch nicht
+  // eingestufte (IT/Büro) gehen mit, der Server stuft sie per JEV ein und wendet das
+  // Limit erst danach an — die Zahl unten ist dann eine Obergrenze.
+  const anschreibenFitPasst = jobs.filter(j => j.status === 'triaged' && j.fit != null && anschreibenFits.has(j.fit));
+  const anschreibenZaehlung = bereichZaehlung(anschreibenFitPasst, anschreibenBereich);
+  const anschreibenEligible = anschreibenFitPasst.filter(j => bekannterBereich(j, anschreibenBereich) !== false);
   const anschreibenLimitN = Number(anschreibenLimit);
-  const anschreibenSelection = anschreibenLimit && Number.isFinite(anschreibenLimitN) && anschreibenLimitN > 0
+  const anschreibenLimitOk = !!anschreibenLimit && Number.isFinite(anschreibenLimitN) && anschreibenLimitN > 0;
+  const anschreibenSelection = anschreibenLimitOk && anschreibenZaehlung.offen === 0
     ? anschreibenEligible.slice(0, anschreibenLimitN)
     : anschreibenEligible;
 
@@ -446,6 +501,31 @@ export default function JobbotUI() {
       </div>
 
       {drawerOpen && <div className="sb__overlay" onClick={() => setDrawerOpen(false)} />}
+
+      {/* Direktversand — „Direkt senden" am Job oder ein Auto-Modus mit weg 'senden':
+          ganze Oberfläche gesperrt, bis die Mail(s) raus sind — nichts soll an Jobs
+          drehen, während gesendet wird. Beim Auto-Lauf bleibt Stoppen; ein einzelner
+          SMTP-Versand lässt sich nicht abbrechen. Ergebnis kommt danach als Toast. */}
+      {(sendLaeuft || sendingIds.size > 0) && (
+        <div className="sendlock" role="alertdialog" aria-modal="true" aria-label="Bewerbung wird gesendet">
+          <div className="sendlock__box">
+            <div className="sendlock__spin" />
+            <div className="sendlock__titel">{sendLaeuft ? 'Bewerbungen werden gesendet…' : 'Bewerbung wird gesendet…'}</div>
+            <div className="sendlock__detail">
+              {!sendLaeuft
+                ? [...sendingIds].map(id => jobs.find(j => j.id === id)).filter(Boolean).map(j => `${j!.company} — ${j!.email ?? ''}`).join(', ')
+                : autoStatus.stopping
+                ? `Stoppt — ${autoStatus.current?.phase === 'scrape' ? 'nach dem Scrape' : 'nach dem aktuellen Schritt'}…`
+                : autoStatus.current?.detail ?? 'startet…'}
+            </div>
+            {sendLaeuft && !autoStatus.stopping && (
+              <button className="btn" style={{ color: 'var(--err)', border: '1px solid var(--err)' }} onClick={stopAuto}>
+                <Square /> Stoppen
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ---------- Sidebar ---------- */}
       {/* Ein Klick-Handler auf dem <nav> statt an jedem einzelnen Eintrag: die Leiste hat
@@ -476,6 +556,7 @@ export default function JobbotUI() {
               {g.folders.map(f => (
                 <button
                   key={f.id}
+                  data-tschobbo-ziel={f.id === 'jobs' ? 'jobs' : undefined}
                   className={
                     'fld' +
                     (folder === f.id ? ' fld--on' : '') +
@@ -507,7 +588,7 @@ export default function JobbotUI() {
 
         <div className="sb__rule" />
         <div className="sb__group">
-          <button className={'fld' + (view === 'attachment' ? ' fld--on' : '')} onClick={() => setView('attachment')}>
+          <button data-tschobbo-ziel="anhang" className={'fld' + (view === 'attachment' ? ' fld--on' : '')} onClick={() => setView('attachment')}>
             <Paperclip />
             <span className="fld__label">Anhang</span>
           </button>
@@ -515,13 +596,17 @@ export default function JobbotUI() {
             <Copy />
             <span className="fld__label">CC</span>
           </button>
-          <button className={'fld' + (view === 'suche' ? ' fld--on' : '')} onClick={() => setView('suche')}>
+          <button data-tschobbo-ziel="suche" className={'fld' + (view === 'suche' ? ' fld--on' : '')} onClick={() => setView('suche')}>
             <Search />
             <span className="fld__label">Suche</span>
           </button>
-          <button className={'fld' + (view === 'calendar' ? ' fld--on' : '')} onClick={() => setView('calendar')}>
+          <button data-tschobbo-ziel="kalender" className={'fld' + (view === 'calendar' ? ' fld--on' : '')} onClick={() => setView('calendar')}>
             <Calendar />
             <span className="fld__label">Kalender</span>
+          </button>
+          <button className={'fld' + (view === 'postfach' ? ' fld--on' : '')} onClick={() => setView('postfach')}>
+            <Inbox />
+            <span className="fld__label">Postfach</span>
           </button>
         </div>
 
@@ -531,7 +616,86 @@ export default function JobbotUI() {
         <div className="sb__dock">
         <div className="sb__group">
           <div className="sb__head">Pipeline</div>
-          <button className={'fld' + (view === 'scrape' ? ' fld--on' : '')} onClick={() => setView('scrape')}>
+          {(() => {
+            const zeile = (k: { modus: string; label: string; hilfe: string; std: string; icon: React.ReactNode }) => {
+            const text = anzahlText[k.modus] ?? k.std;
+            const anzahl = parseAnzahl(text);
+            return (
+              <div key={k.modus} style={{ display: 'flex', gap: 4, alignItems: 'stretch' }}>
+                <button
+                  className="fld"
+                  style={{ background: 'var(--err)', color: '#fff', fontWeight: 600, flex: 1, minWidth: 0 }}
+                  disabled={autoLaeuft || einzelLaeuft || anzahl === null}
+                  title={einzelLaeuft ? 'Gesperrt, solange Scrape, Filter oder Anschreiben läuft' : `${k.hilfe} (x = alle)`}
+                  onClick={() => anzahl !== null && startAuto({ modus: k.modus, anzahl, mail: mailWahl })}
+                >
+                  {k.icon}
+                  <span className="fld__label">{autoLaeuft && autoStatus.modus === k.modus ? 'läuft…' : k.label}</span>
+                </button>
+                <input
+                  value={text}
+                  onChange={e => setAnzahlText(prev => ({ ...prev, [k.modus]: e.target.value }))}
+                  placeholder="x"
+                  title="Anzahl Briefe — Zahl oder x für alle"
+                  aria-label={`Anzahl für ${k.label}`}
+                  style={{
+                    width: 42, textAlign: 'center', fontFamily: 'var(--mono)', fontSize: 12,
+                    background: 'var(--panel)', color: 'var(--text)', borderRadius: 5,
+                    border: `1px solid ${anzahl === null ? 'var(--err)' : 'var(--line)'}`,
+                  }}
+                />
+              </div>
+            );
+                      };
+            return (
+              <>
+                <div role="radiogroup" aria-label="Welche Jobs die Auto-Pipeline nimmt" style={{ display: 'flex', gap: 4, padding: '6px 0' }}>
+                  {MAIL_WAHL.map(w => (
+                    <button
+                      key={w.wert}
+                      role="radio"
+                      aria-checked={mailWahl === w.wert}
+                      title={w.hilfe}
+                      onClick={() => setMailWahl(w.wert)}
+                      style={{
+                        flex: 1, padding: '4px 2px', fontSize: 11, whiteSpace: 'nowrap', cursor: 'pointer', borderRadius: 5,
+                        fontWeight: mailWahl === w.wert ? 600 : 400,
+                        color: mailWahl === w.wert ? 'var(--text)' : 'var(--dim)',
+                        background: mailWahl === w.wert ? 'var(--panel)' : 'transparent',
+                        border: `1px solid ${mailWahl === w.wert ? 'var(--err)' : 'var(--line)'}`,
+                      }}
+                    >
+                      {w.label}
+                    </button>
+                  ))}
+                </div>
+                {[
+                  ...KNOEPFE.map(k => ({ modus: k.modus, label: k.label, hilfe: k.hilfe, std: '10', icon: <Mail /> })),
+                  ...(autoStatus?.extraModi ?? []).map(m => ({
+                    modus: m.modus, label: m.label, std: m.anzahl === 'alle' ? 'x' : String(m.anzahl),
+                    hilfe: `Lokales Modul${m.weg === 'senden' ? ' — SENDET direkt' : ''}`, icon: m.weg === 'senden' ? <Send /> : <Zap />,
+                  })),
+                ].map(zeile)}
+              </>
+            );
+          })()}
+          {autoLaeuft && (
+            <div style={{ fontSize: 11, color: 'var(--dim)', padding: '2px 10px 6px', lineHeight: 1.35 }}>
+              {autoStatus.stopping
+                ? `Stoppt — ${autoStatus.current?.phase === 'scrape' ? 'nach dem Scrape' : 'nach dem aktuellen Schritt'}…`
+                : autoStatus.current?.detail ?? 'startet…'}
+              {!autoStatus.stopping && (
+                <button
+                  className="btn"
+                  style={{ display: 'flex', marginTop: 6, color: 'var(--err)', border: '1px solid var(--err)', fontSize: 12, padding: '3px 10px' }}
+                  onClick={stopAuto}
+                >
+                  <Square /> Stoppen
+                </button>
+              )}
+            </div>
+          )}
+          <button data-tschobbo-ziel="scrape" className={'fld' + (view === 'scrape' ? ' fld--on' : '')} onClick={() => setView('scrape')}>
             <Download />
             <span className="fld__label">Scrape</span>
           </button>
@@ -540,7 +704,7 @@ export default function JobbotUI() {
               <span style={{ width: `${scrapePct}%` }} />
             </div>
           )}
-          <button className={'fld' + (view === 'filter' ? ' fld--on' : '')} onClick={() => setView('filter')}>
+          <button data-tschobbo-ziel="filter" className={'fld' + (view === 'filter' ? ' fld--on' : '')} onClick={() => setView('filter')}>
             <FilterIcon />
             <span className="fld__label">Filter</span>
           </button>
@@ -554,7 +718,7 @@ export default function JobbotUI() {
             <span className="fld__label">Duplikate</span>
             {duplicateGroups && duplicateGroups.length > 0 && <span className="fld__n">{duplicateGroups.length}</span>}
           </button>
-          <button className={'fld' + (view === 'anschreiben' ? ' fld--on' : '')} onClick={() => setView('anschreiben')}>
+          <button data-tschobbo-ziel="anschreiben" className={'fld' + (view === 'anschreiben' ? ' fld--on' : '')} onClick={() => setView('anschreiben')}>
             <FileText />
             <span className="fld__label">Anschreiben</span>
           </button>
@@ -654,6 +818,7 @@ export default function JobbotUI() {
                     <span key={t}>
                       <span className="cal__entry__dot" style={{ background: CAL_COLOR[t] }} />
                       {{ sent: 'gesendet', followup: 'nachgefasst', reply: 'Antwort', absage: 'Absage' }[t]}
+                      {' '}<b>{calendarEvents.filter(e => e.type === t).length}</b>
                     </span>
                   ))}
                 </div>
@@ -664,10 +829,18 @@ export default function JobbotUI() {
               <button
                 className="btn btn--ghost"
                 disabled={gmailSyncing}
-                onClick={syncGmail}
-                title="Liest Gesendet-Ordner und Inbox und trägt fehlende Daten nach. Ändert in Gmail nichts."
+                onClick={() => syncGmail(true)}
+                title="Liest Gesendet-Ordner und Inbox, trägt fehlende Daten nach und lässt JEV die Antworten einstufen. Ändert in Gmail nichts."
               >
                 <Mail /> {gmailSyncing ? 'Synct…' : 'Gmail-Sync'}
+              </button>
+              <button
+                className="btn btn--ghost"
+                disabled={gmailSyncing}
+                onClick={() => syncGmail(false)}
+                title="Wie Gmail-Sync, aber ohne Modell: Die Art der Antworten bleibt offen und wird beim nächsten Sync mit JEV nachgeholt."
+              >
+                <Mail /> Sync ohne JEV
               </button>
               {/* Eigene druckfertige Seite (scripts/routes/nachweis.ts) im neuen Tab. */}
               <a
@@ -694,6 +867,19 @@ export default function JobbotUI() {
             />
           </div>
         </section>
+      ) : view === 'postfach' ? (
+        /* ---------- Postfach ---------- */
+        <PostfachView
+          say={say}
+          syncGmail={syncGmail}
+          gmailSyncing={gmailSyncing}
+          onOpenJob={id => {
+            setView('jobs');
+            setFolder('log/gesendet');
+            setFit('alle');
+            open(id);
+          }}
+        />
       ) : view === 'attachment' ? (
         /* ---------- Anhang ---------- */
         <section className="att">
@@ -765,10 +951,19 @@ export default function JobbotUI() {
                   // sonst bliebe der Haufen ohne Grid im Bild stehen.
                   window.dispatchEvent(new CustomEvent('tschobbo:view', { detail: { active: false } }));
                 }}
-                ghost
+                ghost={tschobboAn}
               />
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 9, maxWidth: 420 }}>
+                {/* Wie im Filter: IT/Büro = Standort-Portale mit den Suchbegriffen dieses
+                    Bereichs, Remote = Remote-Portale, Alle = alles (lib/scrape-setup.ts). */}
+                <div className="modetoggle" style={{ marginBottom: 6 }}>
+                  {BEREICH_WAHLEN.map(b => (
+                    <button key={b} className={'modebtn' + (scrapeBereich === b ? ' modebtn--on' : '')} onClick={() => setScrapeBereich(b)}>
+                      {BEREICH_LABEL[b]}
+                    </button>
+                  ))}
+                </div>
                 {scrapeSources.map(name => (
                   <label key={name} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
                     <input
@@ -789,7 +984,7 @@ export default function JobbotUI() {
           <footer className="bar">
             <button
               className="btn btn--primary"
-              disabled={scrapeStarting || scrapeStatus?.status === 'running' || selectedSources.size === 0}
+              disabled={autoLaeuft || scrapeStarting || scrapeStatus?.status === 'running' || selectedSources.size === 0}
               onClick={runScrapeNow}
             >
               <Play /> Scrapen
@@ -802,11 +997,63 @@ export default function JobbotUI() {
           <header className="dt__head">
             <div className="dt__firma">Filter</div>
             <div className="dt__titel">
-              {filterScope === 'all' ? 'Alle Jobs neu triagen.' : 'Jobs mit Status "neu" filtern.'}
+              {filterTab === 'streit'
+                ? 'Jobs, bei denen Regex und JEV verschieden urteilen. Dein Urteil wird zur Referenz für die Regex (labels.json) und zum fit des Jobs.'
+                : filterScope === 'all' ? 'Alle Jobs neu triagen.' : 'Jobs mit Status "neu" filtern.'}
             </div>
           </header>
+          <div className="tabs">
+            <button className={'tab' + (filterTab === 'filtern' ? ' tab--on' : '')} onClick={() => setFilterTab('filtern')}>
+              Filtern
+            </button>
+            <button className={'tab' + (filterTab === 'streit' ? ' tab--on' : '')} onClick={() => setFilterTab('streit')}>
+              Streitfälle{streitfaelle ? ` (${streitfaelle.length})` : ''}
+            </button>
+          </div>
           <div className="dt__body">
-            {filterStatus?.status === 'running' || filterSections.length > 0 ? (
+            {filterTab === 'streit' ? (
+              !streitfaelle ? (
+                <div className="empty" style={{ textAlign: 'left', padding: '8px 0' }}><div className="empty__h">Lädt…</div></div>
+              ) : streitfaelle.length === 0 ? (
+                <div className="empty" style={{ textAlign: 'left', padding: '8px 0' }}>
+                  <div className="empty__h">Keine offenen Streitfälle.</div>
+                  <div>Neue kommen mit jedem JEV-Filterlauf.</div>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                  {streitfaelle.map(f => (
+                    <div key={f.id} style={{ borderBottom: '1px solid var(--line-soft)', paddingBottom: 14 }}>
+                      <div style={{ fontWeight: 500 }}>
+                        <a className="dup-lnk" href={f.url} target="_blank" rel="noreferrer">{f.title}</a>
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--dim)' }}>
+                        {f.company}{f.location ? ` · ${f.location}` : ''} · {f.source}
+                      </div>
+                      <div style={{ display: 'flex', gap: 18, marginTop: 8, fontFamily: 'var(--mono)', fontSize: 11.5 }}>
+                        {([['Regex', f.regex], ['JEV', f.jev]] as const).map(([wer, u]) => (
+                          <span key={wer}>
+                            {wer}: <span style={{ color: FIT[u.fit].color }}>{FIT[u.fit].label}</span>
+                            {u.grund ? <span style={{ color: 'var(--dim)' }}> ({u.grund})</span> : null}
+                          </span>
+                        ))}
+                      </div>
+                      {f.auszug && (
+                        <div style={{ fontSize: 12, color: 'var(--dim)', marginTop: 6, lineHeight: 1.45 }}>{f.auszug}…</div>
+                      )}
+                      <div className="fitpick">
+                        <span className="fitpick__lbl">Dein Urteil</span>
+                        {Object.entries(FIT).map(([k, v]) => (
+                          <button key={k} className="fitbtn" onClick={() => entscheideStreit(f.id, k as Fit)}>
+                            <span className="chip__dot" style={{ background: v.color }} />
+                            {v.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : filterStatus?.status === 'running' || filterSections.length > 0 ? (
               <LoadGridPanel
                 running={filterStatus?.status === 'running'}
                 sections={filterSections}
@@ -828,18 +1075,33 @@ export default function JobbotUI() {
                     </button>
                   ))}
                 </div>
+                <div className="modetoggle">
+                  {BEREICH_WAHLEN.map(b => (
+                    <button key={b} className={'modebtn' + (filterBereich === b ? ' modebtn--on' : '')} onClick={() => setFilterBereich(b)}>
+                      {BEREICH_LABEL[b]}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ fontFamily: 'var(--mono)', fontSize: 11.5, color: 'var(--dim)' }}>
+                  {filterZaehlung.passend} Jobs im Bereich{filterZaehlung.offen > 0 ? `, ${filterZaehlung.offen} noch nicht eingestuft (JEV stuft sie beim Start als IT/Büro ein)` : ''}
+                </div>
+                {filterMode === 'nimble' && (
+                  <img src="/jev.webp" alt="My name is JEV" style={{ maxWidth: 320, borderRadius: 6 }} />
+                )}
               </div>
             )}
           </div>
-          <footer className="bar">
-            <button
-              className="btn btn--primary"
-              disabled={filterStarting || filterStatus?.status === 'running'}
-              onClick={runFilterNow}
-            >
-              <Play /> Filtern
-            </button>
-          </footer>
+          {filterTab === 'filtern' && (
+            <footer className="bar">
+              <button
+                className="btn btn--primary"
+                disabled={autoLaeuft || filterStarting || filterStatus?.status === 'running'}
+                onClick={() => runFilterNow(filterZaehlung.offen)}
+              >
+                <Play /> Filtern
+              </button>
+            </footer>
+          )}
         </section>
       ) : view === 'duplicates' ? (
         /* ---------- Duplikate ---------- */
@@ -1236,8 +1498,17 @@ export default function JobbotUI() {
                     }}
                   />
                 </label>
+                <div className="modetoggle">
+                  {BEREICH_WAHLEN.map(b => (
+                    <button key={b} className={'modebtn' + (anschreibenBereich === b ? ' modebtn--on' : '')} onClick={() => setAnschreibenBereich(b)}>
+                      {BEREICH_LABEL[b]}
+                    </button>
+                  ))}
+                </div>
                 <div style={{ fontFamily: 'var(--mono)', fontSize: 11.5, color: 'var(--dim)' }}>
-                  {anschreibenSelection.length} von {anschreibenEligible.length} passenden Jobs ausgewählt
+                  {anschreibenZaehlung.offen > 0
+                    ? `${anschreibenZaehlung.passend} passende + ${anschreibenZaehlung.offen} noch nicht eingestufte Jobs (JEV stuft sie beim Start ein)${anschreibenLimitOk ? `, höchstens ${anschreibenLimitN}` : ''}`
+                    : `${anschreibenSelection.length} von ${anschreibenEligible.length} passenden Jobs ausgewählt`}
                 </div>
               </div>
             )}
@@ -1250,8 +1521,12 @@ export default function JobbotUI() {
             ) : (
               <button
                 className="btn btn--primary"
-                disabled={anschreibenStarting || anschreibenSelection.length === 0}
-                onClick={() => runAnschreibenNow(anschreibenSelection.map(j => j.id))}
+                disabled={autoLaeuft || anschreibenStarting || anschreibenSelection.length === 0}
+                onClick={() => runAnschreibenNow(anschreibenSelection.map(j => j.id), {
+                  bereich: anschreibenBereich,
+                  limit: anschreibenLimitOk ? anschreibenLimitN : undefined,
+                  einstufungOffen: anschreibenZaehlung.offen,
+                })}
               >
                 <Play /> Anschreiben erstellen
               </button>
@@ -1281,6 +1556,28 @@ export default function JobbotUI() {
               </button>
             ))}
           </div>
+          {folder === 'log/offline' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0 4px', fontSize: 12, color: 'var(--muted)' }}>
+              {onlineCheck.laeuft ? (
+                <>
+                  <button className="btn btn--ghost" onClick={onlineCheck.stoppe}><Square /> Stopp</button>
+                  <span>
+                    Prüft {onlineCheck.offlineCheck?.stand?.geprueft ?? 0}/{onlineCheck.offlineCheck?.stand?.total ?? '…'}
+                    {' · '}{onlineCheck.offlineCheck?.stand?.offline ?? 0} offline
+                    {onlineCheck.offlineCheck?.titel ? ` · ${onlineCheck.offlineCheck.titel}` : ''}
+                  </span>
+                </>
+              ) : (
+                <button
+                  className="btn btn--ghost"
+                  onClick={onlineCheck.starte}
+                  title="Ruft jedes aktive Inserat (neu/getriagt) einzeln ab. Nur gesichert offline (404/410, karriere.at-Weiterleitung) kommt hierher. LinkedIn/devjobs mit 3 s Pause — dauert bei ~550 Jobs gut 10 Minuten."
+                >
+                  <RotateCw /> Aktive Jobs online prüfen
+                </button>
+              )}
+            </div>
+          )}
           {folder === 'log/gesendet' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0 4px' }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--muted)' }}>
@@ -1354,7 +1651,7 @@ export default function JobbotUI() {
 
             <button
               className="btn btn--primary"
-              disabled={briefbar.length === 0 || anschreibenStarting || anschreibenStatus?.status === 'running'}
+              disabled={autoLaeuft || briefbar.length === 0 || anschreibenStarting || anschreibenStatus?.status === 'running'}
               title={
                 briefbar.length === selectedJobIds.size
                   ? undefined
@@ -1406,7 +1703,9 @@ export default function JobbotUI() {
                   <span className="row__titel">{j.title}</span>
                   <span className="row__snip">{j.status === 'fehler' ? (j.error ?? '').split('\n')[0] : firstLine(j.brief)}</span>
                   <span className="row__meta">
-                    <span className={'tag' + (j.email ? '' : ' tag--nomail')}>{j.email ? 'MAIL' : 'PORTAL'}</span>
+                    {j.email && j.mailCheck === 'tot'
+                      ? <span className="tag tag--err" title="Domain der Adresse nimmt keine Mail an">MAIL TOT</span>
+                      : <span className={'tag' + (j.email ? '' : ' tag--nomail')}>{j.email ? 'MAIL' : 'PORTAL'}</span>}
                     <span className="tag">{j.source}</span>
                     {j.status === 'fehler' && <span className="tag tag--err">FEHLER</span>}
                     {j.status === 'new' && <span className="tag tag--roh">UNGEFILTERT</span>}
@@ -1446,6 +1745,10 @@ export default function JobbotUI() {
                 <a className="lnk" href={shown.url} target="_blank" rel="noreferrer">
                   {shown.source} <ExternalLink />
                 </a>
+                <span className="dt__sep">·</span>
+                <button className="lnk" style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit' }} title="Inserat öffnen und im Formular-Panel anzeigen" onClick={() => formularOeffnen(shown)}>
+                  Formular-Panel
+                </button>
                 <span className="dt__sep">·</span>
                 <span>vor {daysAgo(shown.scrapedAt)} Tagen</span>
                 <span className="dt__sep">·</span>
@@ -1560,8 +1863,8 @@ export default function JobbotUI() {
                   </>
                 ) : (
                   <>
-                    <button className="btn btn--primary" onClick={() => window.open(shown.url, '_blank')}>
-                      <ExternalLink /> Portal öffnen
+                    <button className="btn btn--primary" title="Öffnet das Inserat und zeigt den Job im Formular-Panel" onClick={() => formularOeffnen(shown)}>
+                      <ExternalLink /> Formular öffnen
                     </button>
                     <button className="btn" onClick={() => move(shown.id, 'gesendet', 'Als beworben markiert')}>
                       <CheckCircle2 /> Als beworben markieren
@@ -1581,7 +1884,7 @@ export default function JobbotUI() {
               {shown.status !== 'gesendet' && (
                 <button
                   className="btn btn--ghost"
-                  disabled={anschreibenStarting || anschreibenStatus?.status === 'running'}
+                  disabled={autoLaeuft || anschreibenStarting || anschreibenStatus?.status === 'running'}
                   onClick={() => regenerate(shown)}
                 >
                   <RotateCw /> Neu generieren
@@ -1605,6 +1908,8 @@ export default function JobbotUI() {
       </section>
         </>
       )}
+
+      <ChatWidget onChanged={refetchJobs} />
 
       {toast && (
         <div className="toaststack">

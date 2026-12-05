@@ -2,7 +2,7 @@ import { sleep } from '../lib/fetch-page.ts';
 import { searchSlug } from '../lib/slugify.ts';
 import { usableQueries } from '../lib/query-schema.ts';
 import { normalizeDescription } from '../lib/normalize-description.ts';
-import { runDetailPhase } from '../lib/scrape-detail.ts';
+import { runDetailPhase, hinweisKanal, fehlerText } from '../lib/scrape-detail.ts';
 import { finalizeResults } from '../lib/finalize-results.ts';
 import type { ScrapedJob, ScrapeOptions, ScraperAdapter } from './interface.ts';
 
@@ -134,7 +134,7 @@ export const jobsAtAdapter: ScraperAdapter = {
   querySchema: [
     { key: 'keyword', label: 'Suchbegriff', required: true, format: 'slug', placeholder: 'java-entwickler' },
   ],
-  async scrape({ queries, keep, onProgress, onUnitDone }: ScrapeOptions) {
+  async scrape({ queries, keep, onProgress, onUnitDone, onHinweis }: ScrapeOptions) {
     // Zweiphasig wie karriere-at.ts: erst alle Suchseiten einsammeln, dann einmal
     // dedup/gate/log (finalizeResults — dedup VOR Gate, vorher war's hier vertauscht),
     // erst danach Detail-Fetches. Der URL-Dedup übernimmt zugleich, was vorher `byUrl`
@@ -148,7 +148,7 @@ export const jobsAtAdapter: ScraperAdapter = {
         onProgress?.(qi + 1, usable.length);
         found.push(...parseSearchPage(await fetchSearchPage(keyword)));
       } catch (err) {
-        console.warn(`[jobs.at] search fehlgeschlagen: ${keyword}`, err);
+        hinweisKanal('jobs.at', onHinweis)(`Suche fehlgeschlagen: ${keyword} (${fehlerText(err)})`);
       }
     }
 
@@ -160,6 +160,7 @@ export const jobsAtAdapter: ScraperAdapter = {
 
     return runDetailPhase(candidates, {
       source: 'jobs.at',
+      onHinweis,
       fetchDetail: async card => parseDetailPage(await fetchDetailPage(card.url), card),
       onProgress,
       onUnitDone,

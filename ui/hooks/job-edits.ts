@@ -27,7 +27,14 @@ export function useJobEdits(say: (m: string, kind?: 'ok' | 'err') => void, patch
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email }),
     })
-      .then(r => { if (!r.ok) throw new Error(); patch(id, { email }); say(email ? 'Adresse gespeichert' : 'Adresse entfernt'); })
+      .then(async r => {
+        if (!r.ok) throw new Error();
+        const job: { mailCheck?: JobWithBrief['mailCheck'] } = await r.json();
+        patch(id, { email, mailCheck: job.mailCheck });
+        say(!email ? 'Adresse entfernt'
+          : job.mailCheck === 'tot' ? 'Adresse gespeichert — aber die Domain nimmt keine Mail an' : 'Adresse gespeichert',
+          job.mailCheck === 'tot' ? 'err' : undefined);
+      })
       .catch(() => say('Speichern fehlgeschlagen', 'err'));
   }
 

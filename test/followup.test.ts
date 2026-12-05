@@ -92,3 +92,7 @@ test('recordFollowUp hängt an, statt zu überschreiben', () => {
   assert.equal(next.length, 2);
   assert.deepEqual(next[1], { at: NOW.toISOString(), via: 'draft' });
 });
+
+test('beim Nachfass als offline erkannt → kein weiterer Nachfass', () => {
+  assert.equal(isFollowUpCandidate(job({ inseratOffline: '2026-11-17T09:00:00.000Z' })), false);
+});

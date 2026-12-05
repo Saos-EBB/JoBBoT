@@ -32,6 +32,8 @@ export function isFollowUpCandidate(job: Job): boolean {
   if (job.status === 'geloescht') return false;
   if (job.status !== 'gesendet' && !job.sentAt) return false;
   if (job.replyReceivedAt) return false;
+  // Beim letzten Nachfass-Versuch war das Inserat weg (lib/versand.ts).
+  if (job.inseratOffline) return false;
   return !!job.email;
 }
 

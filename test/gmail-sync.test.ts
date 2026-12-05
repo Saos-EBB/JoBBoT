@@ -433,3 +433,22 @@ test('Mail nur an die eigene Adresse zählt nicht als Bewerbung', async (t) => {
   assert.equal(result.markiert, 0);
   assert.deepEqual(deps.savedEvents, [[]]);
 });
+
+test('Antwort ohne Job mit Bewerbungsbetreff wird eingestuft (fürs Postfach), Jobbörse und Rauschen nicht', async (t) => {
+  const dir = await tmpDir();
+  t.after(() => rmTmp(dir));
+  const storage = new JsonStore(dir);
+  const gefragt: string[] = [];
+  const deps = fakeDeps({
+    fetchInboxReplies: async () => [
+      { from: 'candidate-x@dvinci.firma.at', subject: 'Ihre Bewerbung - Datenschutz', date: new Date('2026-11-03') },
+      { from: 'jobs@karriere.at', subject: 'Ihre Bewerbung wurde versendet', date: new Date('2026-11-03') },
+      { from: 'noreply@github.com', subject: 'A third-party OAuth application has been added', date: new Date('2026-11-03') },
+    ],
+    classifyReply: async r => { gefragt.push(r.from); return 'datenschutz'; },
+  });
+  const result = await runGmailSync(storage, deps);
+  assert.deepEqual(gefragt, ['candidate-x@dvinci.firma.at']);
+  assert.equal(result.ohneArt, 0);
+  assert.deepEqual(await storage.list(), [], 'an Jobs ändert sich nichts');
+});

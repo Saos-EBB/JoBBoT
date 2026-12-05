@@ -7,7 +7,7 @@ export const config = {
   llamacppModelWriter: process.env.JOBBOT_LLAMACPP_MODEL ?? 'gemma4-26b-cpu',
   // Klassifizierer für filterMode "nimble" (lib/filter-nimble.ts, UI-Button "JEV") — eigenes
   // Prompt-Format, daher eigenes Preset. Vulkan: ~7 s/Job gegenüber ~50 s auf der CPU
-  // bei gleichen Urteilen.
+  // bei gleichen Urteilen (data/filter-bench/results.md).
   llamacppModelNimble: process.env.JOBBOT_LLAMACPP_NIMBLE_MODEL ?? 'nimble-9b-vulkan',
   // Alle Pfade sind cwd-relativ, wie dataDir seit jeher. Bis August 2026 loesten die
   // Config-Loader modul-relativ auf (new URL('../config/…', import.meta.url)) und lasen

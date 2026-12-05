@@ -14,6 +14,14 @@ export interface SourceOutcome {
   offlineCount: number;
   // Aus dem Offline-Archiv zurueckgeholt, weil das Inserat wieder aufgetaucht ist.
   backCount: number;
+  // ids der in diesem Lauf neu gespeicherten Jobs — für den Mail-Check danach
+  // (lib/mail-check.ts).
+  newIds: string[];
+  // Teilausfälle des Portals (ScrapeOptions.onHinweis), z. B. "Suche gedrosselt (429)".
+  // Auch bei ok:true — ein gedrosseltes Portal liefert ja trotzdem einen Teil.
+  hinweise: string[];
+  // Reine Scrape-Dauer des Adapters (ohne Warten auf einen Scheduler-Slot).
+  dauerMs: number;
   error?: unknown;
 }
 
@@ -48,6 +56,10 @@ export interface RunScrapeOptions {
   storage: Storage;
   onProgress?: (name: string, current: number, total: number) => void;
   onUnitDone?: (name: string, items: ScrapedJob[]) => void;
+  // Neu gespeicherte Jobs eines Portals, sobald DIESES Portal fertig und gespeichert
+  // ist, während die anderen noch scrapen — die Mailsuche kann so gleich anfangen
+  // (lib/mail-check.ts mailSucheNebenher).
+  onNeu?: (name: string, ids: string[]) => void;
   maxConcurrent?: number;
   maxBrowsers?: number;
   // Injizierbar, damit Tests den Offline-Durchgang ohne Netz durchspielen koennen.
@@ -96,13 +108,13 @@ function createScheduler(maxConcurrent: number, maxBrowsers: number) {
 
 // Alle Quellen parallel, aber gedrosselt: max `maxConcurrent` Adapter gleichzeitig
 // insgesamt, UND max `maxBrowsers` kind:"browser"-Adapter gleichzeitig — nie zwei
-// Playwright-Browser parallel, die sich lokal um CPU/Netzwerk streiten. allSettled
-// bleibt: ein Adapter-Fehler stoppt die anderen nicht. Dedup+Save erst NACH allen
-// Ergebnissen sequenziell (verhindert Write-Races, wenn dieselbe Stelle auf zwei
-// Quellen mit gleicher jobId auftaucht).
+// Playwright-Browser parallel, die sich lokal um CPU/Netzwerk streiten. Ein
+// Adapter-Fehler stoppt die anderen nicht. Gespeichert wird jedes Portal, sobald es
+// fertig ist, aber immer nur eines zur Zeit (eine Kette) — taucht dieselbe Stelle auf
+// zwei Portalen auf, zählt sie beim zuerst fertigen als neu, beim anderen als Dublette.
 export async function runScrape(options: RunScrapeOptions): Promise<SourceOutcome[]> {
   const {
-    names, registry, queriesFor, keep, storage, onProgress, onUnitDone,
+    names, registry, queriesFor, keep, storage, onProgress, onUnitDone, onNeu,
     maxConcurrent = 2, maxBrowsers = 1,
     checkOnline = checkOnlineDefault,
     maxOfflineChecks = MAX_OFFLINE_CHECKS,
@@ -111,55 +123,30 @@ export async function runScrape(options: RunScrapeOptions): Promise<SourceOutcom
 
   const scheduler = createScheduler(maxConcurrent, maxBrowsers);
 
-  const settled = await Promise.allSettled(names.map(async name => {
-    // Ohne diese Zeile wurde aus einem Portalnamen ohne Adapter ein
-    // "Cannot read properties of undefined (reading 'kind')" — als abgelehnte Promise
-    // getarnt als Quellen-Fehlschlag, ohne zu sagen woran es lag.
-    const adapter = registry[name];
-    if (!adapter) throw new Error(`Kein Adapter für Quelle "${name}" — bekannt sind: ${Object.keys(registry).join(', ')}`);
-    const isBrowser = adapter.kind === 'browser';
-    await scheduler.acquire(isBrowser);
-    try {
-      return await adapter.scrape({
-        queries: queriesFor(name),
-        keep,
-        onProgress: (current, total) => onProgress?.(name, current, total),
-        onUnitDone: items => onUnitDone?.(name, items),
-      });
-    } finally {
-      scheduler.release(isBrowser);
-    }
-  }));
-
   // Ein einziges list() statt eines exists() pro Ergebnis: exists() liest intern vier
-  // Ordner-Listings, das waren bei ~250 Treffern ~1000 readdir-Aufrufe pro Lauf. Die
-  // Map deckt Dedup-Pruefung und Offline-Durchgang zugleich ab.
-  // Bekannte Einschraenkung: liegen fuer eine id ZWEI Dateien (Altbestand aus einer
-  // Zeit vor der jetzigen hash.ts, siehe lib/duplicates.ts), gewinnt hier die zuletzt
-  // gelesene — und ein spaeteres storage.update() trifft ohnehin nur eine der beiden.
-  // Das ist das bestehende Duplikat-Thema, `npm run duplicates` raeumt es auf.
-  const bekannt = new Map<string, Job>();
-  for (const job of await storage.list()) bekannt.set(job.id, job);
-
+  // Ordner-Listings, das waren bei ~250 Treffern ~1000 readdir-Aufrufe pro Lauf.
+  // Geladen erst, wenn das erste Portal fertig ist — so knapp wie möglich vor dem
+  // Speichern. Bekannte Einschraenkung: liegen fuer eine id ZWEI Dateien (Altbestand aus
+  // einer Zeit vor der jetzigen hash.ts, siehe lib/duplicates.ts), gewinnt die zuletzt
+  // gelesene — `npm run duplicates` raeumt das auf.
+  let bekannt: Map<string, Job> | null = null;
   // Wer in DIESEM Lauf von irgendeiner Quelle geliefert wurde, steht sicher noch online.
   const gesehen = new Set<string>();
   // Nur Quellen, die tatsaechlich liefen UND durchkamen. Eine uebersprungene oder
   // gescheiterte Quelle darf ihren Bestand nicht ins Archiv schieben.
   const gelaufen = new Set<string>();
+  const outcomes: SourceOutcome[] = new Array(names.length);
 
-  const outcomes: SourceOutcome[] = [];
-  for (let i = 0; i < names.length; i++) {
+  const hinweise: string[][] = names.map(() => []);
+  const dauer: number[] = names.map(() => 0);
+
+  const speichere = async (i: number, items: ScrapedJob[]) => {
     const name = names[i];
-    const result = settled[i];
-
-    if (result.status === 'rejected') {
-      outcomes.push({ name, ok: false, newCount: 0, skipCount: 0, offlineCount: 0, backCount: 0, error: result.reason });
-      continue;
-    }
+    bekannt ??= new Map((await storage.list()).map(j => [j.id, j]));
     gelaufen.add(name);
-
     let newCount = 0, skipCount = 0, backCount = 0;
-    for (const scraped of result.value) {
+    const newIds: string[] = [];
+    for (const scraped of items) {
       const id = jobId(scraped);
       gesehen.add(id);
       const vorhanden = bekannt.get(id);
@@ -181,12 +168,48 @@ export async function runScrape(options: RunScrapeOptions): Promise<SourceOutcom
         // Sofort in die Map, sonst zaehlt dieselbe Stelle aus einer zweiten Quelle
         // im selben Lauf noch einmal als "neu".
         bekannt.set(id, job);
+        newIds.push(id);
         newCount++;
       }
     }
-    outcomes.push({ name, ok: true, newCount, skipCount, offlineCount: 0, backCount });
-  }
+    outcomes[i] = { name, ok: true, newCount, skipCount, offlineCount: 0, backCount, newIds, hinweise: hinweise[i], dauerMs: dauer[i] };
+    if (newIds.length) onNeu?.(name, newIds);
+  };
 
+  let kette = Promise.resolve();
+  await Promise.all(names.map(async (name, i) => {
+    let items: ScrapedJob[];
+    try {
+      // Ohne diese Zeile wurde aus einem Portalnamen ohne Adapter ein
+      // "Cannot read properties of undefined (reading 'kind')" — als Quellen-Fehlschlag
+      // getarnt, ohne zu sagen woran es lag.
+      const adapter = registry[name];
+      if (!adapter) throw new Error(`Kein Adapter für Quelle "${name}" — bekannt sind: ${Object.keys(registry).join(', ')}`);
+      const isBrowser = adapter.kind === 'browser';
+      await scheduler.acquire(isBrowser);
+      const t0 = Date.now();
+      try {
+        items = await adapter.scrape({
+          queries: queriesFor(name),
+          keep,
+          onProgress: (current, total) => onProgress?.(name, current, total),
+          onUnitDone: units => onUnitDone?.(name, units),
+          onHinweis: text => { hinweise[i].push(text); },
+        });
+      } finally {
+        dauer[i] = Date.now() - t0;
+        scheduler.release(isBrowser);
+      }
+    } catch (error) {
+      outcomes[i] = { name, ok: false, newCount: 0, skipCount: 0, offlineCount: 0, backCount: 0, newIds: [], hinweise: hinweise[i], dauerMs: dauer[i], error };
+      return;
+    }
+    await (kette = kette.then(() => speichere(i, items)));
+  }));
+
+  // Fürs Archiv den frischen Stand: während des Scrapes kann sich ein Status geändert
+  // haben (ab "generated" wird nicht mehr archiviert).
+  bekannt = new Map((await storage.list()).map(j => [j.id, j]));
   await archiviereOffline({
     bekannt, gesehen, gelaufen, outcomes, storage,
     checkOnline, maxOfflineChecks, offlineCheckPauseMs,

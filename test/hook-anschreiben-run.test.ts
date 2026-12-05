@@ -136,6 +136,22 @@ test('runAnschreibenNow: postet jobIds, ruft onStarted() und wake() bei Erfolg',
   unmount();
 });
 
+test('runAnschreibenNow: mit Auswahl gehen Bereich und Limit an den Server', async (t) => {
+  t.after(withFakeEventSource());
+  let body: unknown;
+  t.after(withFetch((async (url: string, init?: RequestInit) => {
+    if (String(url).includes('/api/anschreiben')) body = JSON.parse(init!.body as string);
+    return { status: 200 } as Response;
+  }) as typeof fetch));
+  const { result, startedRef, unmount } = setup(null);
+
+  await act(async () => { await result.current.runAnschreibenNow(['j1', 'j2', 'j3'], { bereich: 'remote', limit: 2, einstufungOffen: 0 }); });
+
+  assert.deepEqual(body, { jobIds: ['j1', 'j2', 'j3'], bereich: 'remote', limit: 2 });
+  assert.equal(startedRef(), true);
+  unmount();
+});
+
 test('runAnschreibenNow: 409 → err-Toast, onStarted() NICHT gerufen', async (t) => {
   t.after(withFakeEventSource());
   t.after(withFetch((async () => ({ status: 409 } as Response)) as typeof fetch));

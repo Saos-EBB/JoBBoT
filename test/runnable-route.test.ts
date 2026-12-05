@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { ServerResponse } from 'node:http';
 import { beginRun, finishRun, parseBodyOrDefault } from '../scripts/routes/runnable-route.ts';
 import { createRunState } from '../scripts/routes/run-state.ts';
+import { registerPipelineRun } from '../scripts/routes/pipeline-lock.ts';
 
 function fakeRes(): { res: ServerResponse; calls: { status: number; body: unknown }[] } {
   const calls: { status: number; body: unknown }[] = [];
@@ -78,4 +79,30 @@ test('parseBodyOrDefault: gibt das geparste Ergebnis zurueck, wenn parse() nicht
 test('parseBodyOrDefault: faellt auf den Default zurueck, wenn parse() wirft (kaputtes/fehlendes JSON)', async () => {
   const result = await parseBodyOrDefault<{ sources?: string[] }>(async () => { throw new SyntaxError('bad json'); }, {});
   assert.deepEqual(result, {});
+});
+
+test('beginRun mit Pipeline-Sperre: Auto und Einzel-Läufe schließen sich aus, Einzel-Läufe untereinander nicht', () => {
+  const auto = createRunState<{ n: number }>();
+  const scrape = createRunState<{ n: number }>();
+  const filter = createRunState<{ n: number }>();
+  registerPipelineRun('auto', auto);
+  registerPipelineRun('scrape', scrape);
+  registerPipelineRun('filter', filter);
+
+  // Scrape läuft → Filter darf, Auto nicht.
+  assert.ok(beginRun(fakeRes().res, scrape, () => {}, 'scrape'));
+  assert.ok(beginRun(fakeRes().res, filter, () => {}, 'filter'));
+  const blockiert = fakeRes();
+  assert.equal(beginRun(blockiert.res, auto, () => {}, 'auto'), null);
+  assert.equal(blockiert.calls[0].status, 409);
+  assert.deepEqual(blockiert.calls[0].body, { started: false, reason: 'blocked', by: 'scrape' });
+  assert.equal(auto.get().status, 'idle');
+
+  // Beide fertig → Auto startet, danach ist Scrape gesperrt.
+  scrape.succeed({ n: 0 });
+  filter.succeed({ n: 0 });
+  assert.ok(beginRun(fakeRes().res, auto, () => {}, 'auto'));
+  const gesperrt = fakeRes();
+  assert.equal(beginRun(gesperrt.res, scrape, () => {}, 'scrape'), null);
+  assert.deepEqual(gesperrt.calls[0].body, { started: false, reason: 'blocked', by: 'auto' });
 });

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useGridStream, type LoadGridSection } from '../components/grid.tsx';
 import type { ScrapeStatus } from './run-status-poll.ts';
 import { konfliktMeldung } from './run-conflict.ts';
+import type { BereichWahl } from '../../lib/bereich-wahl.ts';
 
 // status/wake kommen aus useRunStatusPoll (gemeinsamer Poll-Tick für alle drei Läufe).
 // viewRef ist der Kern-View-State aus app.tsx, nur gelesen — Tschobbo (ui/tschobbo.js)
@@ -14,6 +15,9 @@ export function useScrapeRun(
   viewRef: { current: string },
 ) {
   const [scrapeSources, setScrapeSources] = useState<string[]>([]);
+  // Auswahl wie im Filter (lib/scrape-setup.ts portaleFuerBereich): bestimmt Portale und
+  // Suchbegriffe. Wechsel lädt die Portalliste neu und wählt wieder alle aus.
+  const [scrapeBereich, setScrapeBereich] = useState<BereichWahl>('alle');
   const [selectedSources, setSelectedSources] = useState<Set<string>>(new Set());
   const [scrapeStarting, setScrapeStarting] = useState(false);
   const [scrapeSections, setScrapeSections] = useState<LoadGridSection[]>([]);
@@ -22,11 +26,11 @@ export function useScrapeRun(
   const lastSeenRunId = useRef<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/scrape/sources').then(r => r.json()).then((names: string[]) => {
+    fetch(`/api/scrape/sources?bereich=${scrapeBereich}`).then(r => r.json()).then((names: string[]) => {
       setScrapeSources(names);
       setSelectedSources(new Set(names));
     });
-  }, []);
+  }, [scrapeBereich]);
 
   // SSE fürs Lade-Grid — ein Event pro fertiger Seite/Batch je Quelle (siehe
   // scripts/routes/scrape.ts onUnitDone). onEvent ist der Tschobbo-Hook: nur wenn das
@@ -51,7 +55,11 @@ export function useScrapeRun(
         // ein "0 offline" in jedem Toast wäre eine Meldung ohne Nachricht.
         : `Scrape: ${status.result?.newTotal ?? 0} neu, ${status.result?.skipTotal ?? 0} dedup`
           + ((status.result?.offlineTotal ?? 0) > 0 ? `, ${status.result?.offlineTotal} offline archiviert` : '')
-          + ((status.result?.backTotal ?? 0) > 0 ? `, ${status.result?.backTotal} zurückgeholt` : '');
+          + ((status.result?.backTotal ?? 0) > 0 ? `, ${status.result?.backTotal} zurückgeholt` : '')
+          + (status.result?.mail && status.result.mail.geprueft > 0
+            ? ` — Mail: ${status.result.mail.ok} ok, ${status.result.mail.tot} tot, ${status.result.mail.keine} ohne Adresse`
+              + (status.result.mail.unklar > 0 ? `, ${status.result.mail.unklar} unklar` : '')
+            : '');
       say(msg, status.status === 'error' ? 'err' : 'ok');
     }
   }, [status, refetchJobs, say]);
@@ -63,9 +71,9 @@ export function useScrapeRun(
       const res = await fetch('/api/scrape', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sources: [...selectedSources] }),
+        body: JSON.stringify({ sources: [...selectedSources], bereich: scrapeBereich }),
       });
-      if (res.status === 409) say(konfliktMeldung('scrape'), 'err');
+      if (res.status === 409) say(await konfliktMeldung(res, 'scrape'), 'err');
       wake();
     } finally {
       setScrapeStarting(false);
@@ -73,7 +81,7 @@ export function useScrapeRun(
   }
 
   return {
-    scrapeSources, selectedSources, setSelectedSources,
+    scrapeSources, selectedSources, setSelectedSources, scrapeBereich, setScrapeBereich,
     scrapeStarting, scrapeSections, setScrapeSections, runScrapeNow,
   };
 }

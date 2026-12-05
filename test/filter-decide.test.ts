@@ -76,3 +76,17 @@ test('regex-Modus: LLM wird NICHT aufgerufen (Spy)', async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test('decide: Remote-Job, der mit voller Beschreibung hybrid ist → brutal ohne Strategie', async () => {
+  const { decide } = await import('../lib/filter-decide.ts');
+  const { toJob } = await import('../lib/normalize.ts');
+  let gefragt = false;
+  const strategy = { name: 'spy', decide: async () => { gefragt = true; return { status: 'matched' as const }; } };
+  const job = { ...toJob({ source: 'linkedin-remote', url: 'https://x', title: 'Junior Developer', company: 'A', location: 'Vienna, Austria', description: 'This is a hybrid role with 2 days per week in our office.' }), remote: true };
+  const d = await decide(job, { strategy });
+  assert.equal(d.status, 'filtered_out');
+  assert.match((d as { rejectedBy: string }).rejectedBy, /^Remote: nicht 100 % remote/);
+  assert.equal(gefragt, false);
+  const ok = await decide({ ...job, description: 'Fully remote team.' }, { strategy });
+  assert.equal(ok.status, 'matched');
+});

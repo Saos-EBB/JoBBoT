@@ -605,3 +605,47 @@ test('offline: ein zurueckgeholter Job wird im selben Lauf nicht erneut geprueft
   assert.deepEqual(check.gefragt, []);
   assert.equal((await storage.get(archiviert.id))!.status, 'triaged');
 });
+
+test('onNeu: ein schnelles Portal meldet seine neuen Jobs, während ein langsames noch scrapt', async (t) => {
+  const dir = await tmpDir();
+  t.after(() => rmTmp(dir));
+  const storage = new JsonStore(dir);
+  let langsamFertig = false;
+  // Kein fester delay(): unter Last dauerte das Speichern von "schnell" länger als die
+  // 30 ms, die "langsam" wartete, und der Test kippte. "langsam" wird jetzt erst fertig,
+  // wenn "schnell" gemeldet ist; meldet der Runner erst am Ende, greift nach 2 s der
+  // Notausgang und die Erwartung unten schlägt (zu Recht) fehl.
+  let schnellGemeldet!: () => void;
+  const schnellDa = new Promise<void>(r => { schnellGemeldet = r; });
+  const registry: Record<string, ScraperAdapter> = {
+    schnell: okAdapter('schnell', [job('Schnell 1', 'Firma S')]),
+    langsam: { name: 'langsam', kind: 'browser', querySchema: [], async scrape() { await Promise.race([schnellDa, delay(2000)]); langsamFertig = true; return [job('Langsam 1', 'Firma L')]; } },
+  };
+  const gemeldet: { name: string; ids: string[]; langsamFertig: boolean }[] = [];
+  await runScrape({
+    names: ['langsam', 'schnell'], registry, queriesFor: () => [], storage,
+    onNeu: (name, ids) => { gemeldet.push({ name, ids, langsamFertig }); if (name === 'schnell') schnellGemeldet(); },
+  });
+  assert.deepEqual(gemeldet.map(g => [g.name, g.langsamFertig, g.ids.length]), [['schnell', false, 1], ['langsam', true, 1]]);
+  for (const g of gemeldet) assert.ok(await storage.get(g.ids[0]), `${g.name}: Job beim Melden gespeichert`);
+});
+
+test('onHinweis des Adapters landet in outcome.hinweise, auch bei ok:true', async (t) => {
+  const dir = await tmpDir();
+  t.after(() => rmTmp(dir));
+  const storage = new JsonStore(dir);
+  const registry: Record<string, ScraperAdapter> = {
+    li: { name: 'li', kind: 'fetch', querySchema: [], async scrape({ onHinweis }) {
+      onHinweis?.('Suche gedrosselt (429): 1/2 Suchbegriffe nicht fertig durchsucht');
+      return [job('Job L1', 'Firma L')];
+    } },
+    ka: okAdapter('ka', [job('Job K1', 'Firma K')]),
+  };
+  const outcomes = await runScrape({ names: ['li', 'ka'], registry, queriesFor: () => [], storage });
+  const byName = Object.fromEntries(outcomes.map(o => [o.name, o]));
+  assert.equal(byName.li.ok, true);
+  assert.equal(byName.li.newCount, 1);
+  assert.deepEqual(byName.li.hinweise, ['Suche gedrosselt (429): 1/2 Suchbegriffe nicht fertig durchsucht']);
+  assert.deepEqual(byName.ka.hinweise, []);
+  assert.equal(typeof byName.li.dauerMs, 'number');
+});

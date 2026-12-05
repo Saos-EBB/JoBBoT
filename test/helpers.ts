@@ -14,10 +14,11 @@ export async function rmTmp(dir: string): Promise<void> {
 
 // Antwortet wie llama-server auf /v1/chat/completions: bei stream:true als SSE (ein
 // Chunk + [DONE]), sonst als JSON mit choices[0].message.content.
-function answer(req: IncomingMessage, res: ServerResponse, content: string): void {
+function answer(req: IncomingMessage, res: ServerResponse, content: string, bodies?: unknown[]): void {
   let raw = '';
   req.on('data', c => { raw += c; });
   req.on('end', () => {
+    if (raw) bodies?.push(JSON.parse(raw));
     const stream = raw ? JSON.parse(raw).stream === true : false;
     if (stream) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -29,10 +30,20 @@ function answer(req: IncomingMessage, res: ServerResponse, content: string): voi
   });
 }
 
+// Was kein Chat ist (z. B. GET /models vom Modell-Schalter, lib/llm/exklusiv.ts): leere
+// Modellliste, zählt nicht als Aufruf.
+function keinChat(req: IncomingMessage, res: ServerResponse): boolean {
+  if (req.url?.startsWith('/v1/chat/completions')) return false;
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ data: [] }));
+  return true;
+}
+
 // Ein einzelner Chat-Mock — gebraucht von test/filter.test.ts und test/anschreiben.test.ts.
 export function mockChat(content: string, onCall?: () => void): Promise<{ url: string; close: () => void }> {
   return new Promise(resolve => {
     const server = createServer((req, res) => {
+      if (keinChat(req, res)) return;
       onCall?.();
       answer(req, res, content);
     });
@@ -46,17 +57,20 @@ export function mockChat(content: string, onCall?: () => void): Promise<{ url: s
 // Liefert pro Aufruf die nächste Antwort aus `contents` (bleibt auf der letzten, wenn
 // erschöpft) — für Tests, die einen Regenerierungs-/Retry-Ablauf über mehrere LLM-
 // Antworten hinweg prüfen.
-export function mockChatSequence(contents: string[]): Promise<{ url: string; close: () => void; calls: () => number }> {
+// bodies: die Request-Bodies in Reihenfolge (z. B. um Neuversuch-Nachrichten zu prüfen).
+export function mockChatSequence(contents: string[]): Promise<{ url: string; close: () => void; calls: () => number; bodies: { messages: { role: string; content: string }[] }[] }> {
+  const bodies: { messages: { role: string; content: string }[] }[] = [];
   return new Promise(resolve => {
     let n = 0;
     const server = createServer((req, res) => {
+      if (keinChat(req, res)) return;
       const content = contents[Math.min(n, contents.length - 1)];
       n++;
-      answer(req, res, content);
+      answer(req, res, content, bodies);
     });
     server.listen(0, '127.0.0.1', () => {
       const { port } = server.address() as AddressInfo;
-      resolve({ url: `http://127.0.0.1:${port}`, close: () => server.close(), calls: () => n });
+      resolve({ url: `http://127.0.0.1:${port}`, close: () => server.close(), calls: () => n, bodies });
     });
   });
 }

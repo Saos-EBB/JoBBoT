@@ -6,7 +6,7 @@ feature reference see [README.en.md](README.en.md); this file is just the
 
 ## 1. Prerequisites
 
-- **Node.js ≥ 21.7** (needed for `--env-file-if-exists`, used by `npm run ui`).
+- **Node.js ≥ 22** (needed for `--env-file-if-exists`, used by `npm run ui`).
   Check with `node -v`.
 - **npm** (comes with Node).
 - **[llama.cpp](https://github.com/ggml-org/llama.cpp)** (`llama-server`) and
@@ -251,7 +251,7 @@ against temp directories and an in-process mock HTTP server.
 - **`npm run ui` shows a blank page or 404s on `/app.js`** — you skipped
   `npm run build:ui`, or changed `ui/app.tsx` without rebuilding.
 - **`npm run ui` complains about `--env-file-if-exists`** — your Node version
-  is below 21.7; upgrade Node.
+  is below 22; upgrade Node.
 - **AMS or DevJobs.at scraping fails** — make sure you ran
   `npx playwright install chromium` (step 2).
 - **Draft/Send buttons error out** — `.env` is missing or the Gmail app
