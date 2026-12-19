@@ -1,37 +1,39 @@
-# Issue tracker: GitHub
+# Issue-Tracker: GitHub
 
-Issues and PRDs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
+Issues und Specs leben als GitHub-Issues in diesem Repo. Alles über `gh`, Repo aus `git remote -v`.
+Nur in dieses Repo schreiben. Vor dem ersten `gh issue create` einer Session:
+`gh repo view --json nameWithOwner` prüfen.
 
-## Conventions
+## Befehle
+| Zweck | Befehl |
+|---|---|
+| anlegen | `gh issue create --title "…" --body-file body.md --label needs-triage` |
+| lesen | `gh issue view <n> --json number,title,body,labels,comments` |
+| offene listen | `gh issue list --state open --label <label>` |
+| Sub-Issue | `gh issue create --parent <n> …` oder `gh issue edit <n> --add-sub-issue <kind>` |
+| blockiert von | `gh issue create --blocked-by <a>,<b> …` oder `gh issue edit <n> --add-blocked-by <a>` |
+| offene Blocker zählen | `gh api repos/{owner}/{repo}/issues/<n> --jq .issue_dependencies_summary.blocked_by` |
+| kommentieren | `gh issue comment <n> --body-file c.md` |
+| Label setzen/entfernen | `gh issue edit <n> --add-label <l>` / `--remove-label <l>` |
+| schließen | erst `gh issue comment <n> --body "…"`, dann `gh issue close <n>` |
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
-- **Read an issue**: `gh issue view <number> --comments`, filtering comments by `jq` and also fetching labels.
-- **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
-- **Comment on an issue**: `gh issue comment <number> --body "..."`
-- **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
-- **Close**: `gh issue close <number> --comment "..."`
+`--parent` und `--blocked-by` brauchen gh ≥ 2.94. Ältere Version: Zeile `Blocked by: #a, #b` bzw.
+`Part of #n` oben in den Body.
 
-Infer the repo from `git remote -v` — `gh` does this automatically when run inside a clone.
+## Labels
+| Label | Bedeutung |
+|---|---|
+| `needs-triage` | neu, noch nicht bewertet |
+| `needs-info` | Rückfrage an den Ersteller offen |
+| `ready-for-agent` | klar genug, dass ein Agent es ohne Rückfrage umsetzen kann |
+| `ready-for-human` | braucht Entscheidung oder Arbeit von Kevin |
+| `wontfix` | wird bewusst nicht gemacht (Grund im letzten Kommentar) |
 
-## Pull requests as a triage surface
+Zuordnung zu den Rollen der Skills: [triage-labels.md](triage-labels.md).
+Kommentare von Agents beginnen mit `🤖`, damit sie von Kevins eigenen unterscheidbar sind.
 
-**PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
-
-When set to `yes`, PRs run through the same labels and states as issues, using the `gh pr` equivalents:
-
-- **Read a PR**: `gh pr view <number> --comments` and `gh pr diff <number>` for the diff.
-- **List external PRs for triage**: `gh pr list --state open --json number,title,body,labels,author,authorAssociation,comments` then keep only `authorAssociation` of `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, or `NONE` (drop `OWNER`/`MEMBER`/`COLLABORATOR`).
-- **Comment / label / close**: `gh pr comment`, `gh pr edit --add-label`/`--remove-label`, `gh pr close`.
-
-GitHub shares one number space across issues and PRs, so a bare `#42` may be either — resolve with `gh pr view 42` and fall back to `gh issue view 42`.
-
-## When a skill says "publish to the issue tracker"
-
-Create a GitHub issue.
-
-## When a skill says "fetch the relevant ticket"
-
-Run `gh issue view <number> --comments`.
+## Pull Requests als Anfragen
+**Nein.** Externe PRs laufen nicht durch die Triage-Labels.
 
 ## Wayfinding operations
 
